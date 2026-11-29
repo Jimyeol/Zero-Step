@@ -97,13 +97,15 @@ public class ChargeTile : MonoBehaviour
         glyphVertical.startColor = glyphVertical.endColor = ChargeColor;
     }
 
-    /// <summary>충전의 영향을 받을 수 있는 타일인지(FixedKnot·Igniter·Hidden 제외).</summary>
+    /// <summary>충전의 영향을 받을 수 있는 타일인지(FixedKnot·Igniter·Hidden·Portal 제외).</summary>
     public static bool CanBeCharged(Tile target)
     {
         if (target == null)
             return false;
+        // Portal은 숫자가 항상 1이어야 들어가는 조건(남은 합 = 떠나는 칸 1 + 포탈 1)이 성립한다.
         return target.GetComponent<FixedKnotTile>() == null &&
                target.GetComponent<IgniterTile>() == null &&
-               target.GetComponent<HiddenTile>() == null;
+               target.GetComponent<HiddenTile>() == null &&
+               target.GetComponent<PortalTile>() == null;
     }
 }

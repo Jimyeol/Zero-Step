@@ -30,6 +30,7 @@ public class CrossBlastTile : MonoBehaviour
     private Color baseBeamColor;
     private Coroutine explosionRoutine;
     private readonly Tile[] affectedTilesBuffer = new Tile[4];
+    private int pendingAffectedCount;
     private readonly LineRenderer[] burstLines = new LineRenderer[4];
     private GameManager pendingMutationOwner;
     private Tile pendingMutationClearReferenceTile;
@@ -66,15 +67,20 @@ public class CrossBlastTile : MonoBehaviour
         if (gameManager == null) return;
         if (explosionRoutine != null)
         {
-            CompletePendingBoardMutation(false);
             StopCoroutine(explosionRoutine);
             explosionRoutine = null;
+            // 앞 폭발의 감소가 아직 적용되지 않았으면(감소 전에 이 칸을 다시 떠난 경우) 버리지 않고 지금 적용한다.
+            // 규칙상 떠날 때마다 이웃이 줄어야 한다.
+            if (hasPendingBoardMutation)
+                gameManager.DecreaseCrossBlastAffectedTiles(affectedTilesBuffer, pendingAffectedCount);
+            CompletePendingBoardMutation(false);
             HideBurstLines();
         }
 
         // 연출 준비(실패할 수 있음)를 먼저 하고, 그 다음에 규칙상 감소 대상을 고른다.
         EnsureBurstLines();
         int affectedCount = gameManager.GetCrossBlastAffectedTiles(tile, nextTile, affectedTilesBuffer);
+        pendingAffectedCount = affectedCount;
         BeginPendingBoardMutation(gameManager, null, affectedCount);
         explosionRoutine = StartCoroutine(FlashAndDecreaseAdjacentRoutine(gameManager, affectedCount));
     }

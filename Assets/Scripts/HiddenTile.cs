@@ -75,7 +75,8 @@ public class HiddenTile : MonoBehaviour
         isActivated = true;
         // 규칙상으로는 Igniter를 밟는 순간 바로 들어갈 수 있다. 등장 연출(릴레이 점등)만 순서대로 늦게 보여주고,
         // 콜라이더는 즉시 켜서 빠르게 드래그해도 아직 안 보이는 칸에서 조용히 막히지 않게 한다.
-        if (boxCollider2D != null)
+        // 단, 잠긴 채로 CrossBlast에 맞아 이미 0이 된 칸은 켤 것이 없다.
+        if (boxCollider2D != null && !IsAlreadyConsumed())
             boxCollider2D.enabled = true;
         if (GameManager.VerboseStage6DebugEnabled)
             DevLog.Log($"[Stage6 Hidden 예약] tile={GameManager.DescribeTileForDebug(tile)} delay={delay:F3} colliderBefore={IsColliderEnabled}");
@@ -86,6 +87,14 @@ public class HiddenTile : MonoBehaviour
     {
         if (delay > 0f)
             yield return new WaitForSeconds(delay);
+
+        // 잠긴 채로 CrossBlast에 맞아 이미 0이 된 칸: 열린 것으로만 기록하고 화면에는 띄우지 않는다.
+        // 그대로 띄우면 숫자 0인 칸이 나타난다. onLive는 대기 중인 판정을 풀어 주므로 반드시 부른다.
+        if (IsAlreadyConsumed())
+        {
+            onLive?.Invoke(this);
+            yield break;
+        }
 
         CacheTargetVisualState();
 
@@ -110,6 +119,11 @@ public class HiddenTile : MonoBehaviour
         onLive?.Invoke(this);
         GameplayFeedback.Instance?.RevealLink(feedbackSource, tile, 0f);
         GameplayFeedback.Instance?.HiddenRevealed(tile);
+    }
+
+    private bool IsAlreadyConsumed()
+    {
+        return tile != null && !tile.IsActive;
     }
 
     private void CacheTargetVisualState()

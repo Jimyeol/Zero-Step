@@ -117,6 +117,8 @@ public class ProceduralGridBackground : MonoBehaviour
     private int lastGridFlowDirectionIndex = -1;
     private float runtimeReferenceOrthographicSize = -1f;
     private bool runtimeCorrectionLogged;
+    // 구성이 끝난 뒤에는 EnsureSetup을 건너뛴다. 인스펙터 값 변경(OnValidate)이나 리소스 파괴 시에만 다시 돈다.
+    private bool setupDirty = true;
 
     private void Awake()
     {
@@ -146,7 +148,10 @@ public class ProceduralGridBackground : MonoBehaviour
 
     private void LateUpdate()
     {
-        EnsureSetup();
+        if (setupDirty || NeedsSetup())
+            EnsureSetup();
+        else if (targetCamera == null)
+            targetCamera = Camera.main; // 카메라가 나중에 생기는 경우
         RefitIfNeeded();
         AdvanceGridMotion();
     }
@@ -160,6 +165,7 @@ public class ProceduralGridBackground : MonoBehaviour
     private void OnValidate()
     {
         SanitizeSettings(false);
+        setupDirty = true;
     }
 #endif
 
@@ -192,8 +198,17 @@ public class ProceduralGridBackground : MonoBehaviour
         ForceRefit();
     }
 
+    private bool NeedsSetup()
+    {
+        // 생성한 메시·머티리얼·평면이 파괴됐으면(Unity null) 다시 만든다.
+        return quadMesh == null || gridMesh == null || gridTexture == null || glowTexture == null
+            || baseMaterial == null || gridMaterial == null || glowMaterial == null || coreGlowMaterial == null
+            || basePlane == null || gridPlane == null || glowPlane == null || coreGlowPlane == null;
+    }
+
     private void EnsureSetup()
     {
+        setupDirty = false;
         SanitizeSettings(true);
 
         if (targetCamera == null)

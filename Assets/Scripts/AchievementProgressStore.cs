@@ -87,6 +87,23 @@ public static class AchievementProgressStore
         new AchievementDefinition(HeartDepleted1, AchievementMetric.HeartDepletedCount, 1)
     };
 
+    /// <summary>
+    /// 앱이 내려가 있던 시간(초)을 지금 하는 판의 경과에서 뺀다(시작 시각을 그만큼 뒤로 민다).
+    /// 빼지 않으면 백그라운드에 둔 시간이 플레이 시간 업적에 그대로 쌓인다.
+    /// </summary>
+    public static void ExcludeAwaySeconds(long seconds)
+    {
+        if (seconds <= 0L)
+            return;
+
+        AchievementProgressData data = LoadProgress();
+        if (data.currentStageStartUnix <= 0L)
+            return;
+
+        data.currentStageStartUnix += seconds;
+        SaveProgress(data, GetUnixNowSeconds());
+    }
+
     public static void RecordStageStarted(int stageIndex)
     {
         if (stageIndex <= 0)

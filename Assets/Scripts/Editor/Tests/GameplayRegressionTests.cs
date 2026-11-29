@@ -186,6 +186,257 @@ public class GameplayRegressionTests
         Assert.IsEmpty(failures, string.Join("\n", failures));
     }
 
+    /// <summary>
+    /// 잠긴 Hidden은 Igniter 없이도 이웃 CrossBlast 폭발로 0이 될 수 있다. 그 길이 남아 있으면 Igniter가 사라져도 실패가 아니다.
+    /// 스테이지 216: 앞 14수의 마지막 이동에서 CrossBlast (6,3)이 Igniter (5,3)을 0으로 만든다. 여기서 손을 떼도 게임오버가 나면 안 되고,
+    /// 남은 10수로 CrossBlast (1,1)·(1,2)가 Hidden (2,1)·(2,2)를 지워 클리어된다.
+    /// </summary>
+    [UnityTest, Timeout(600000)]
+    public IEnumerator LockedHiddenClearableByCrossBlastIsNotAFailure()
+    {
+        if (!EditorApplication.isPlaying)
+        {
+            EditorSceneManager.OpenScene(ScenePath);
+            yield return new EnterPlayMode();
+        }
+        Application.SetStackTraceLogType(LogType.Log, StackTraceLogType.None);
+
+        GameManager gm = null;
+        float waitStart = Time.realtimeSinceStartup;
+        while (gm == null && Time.realtimeSinceStartup - waitStart < 30f)
+        {
+            gm = UnityEngine.Object.FindFirstObjectByType<GameManager>();
+            yield return null;
+        }
+        Assert.IsNotNull(gm);
+        var ui = UnityEngine.Object.FindFirstObjectByType<GameMainUIController>();
+        float splashWait = Time.realtimeSinceStartup;
+        while (ui != null && ui.IsSplashActive && Time.realtimeSinceStartup - splashWait < 15f)
+            yield return null;
+
+        const int stage = 216;
+        var failures = new List<string>();
+        yield return LoadStage(gm, ui, stage);
+        int heartsBefore = GetHearts(ui);
+
+        gm.AutomationBeginDrag();
+        foreach (Vector2Int cell in ParseCells("1,4;0,4;0,5;1,5;2,5;2,4;3,4;4,4;4,5;5,5;5,4;6,4;6,3;6,2"))
+        {
+            if (!gm.AutomationStep(cell.x, cell.y))
+            {
+                failures.Add($"stage {stage}: step to {cell} refused");
+                break;
+            }
+            yield return WaitQuiet(gm);
+        }
+        // 이 테스트가 겨냥하는 상태인지 확인: Igniter는 사라졌고 Hidden 두 칸은 잠긴 채 남아 있다.
+        if (gm.AutomationGetCount(5, 3) != 0 || gm.AutomationGetCount(2, 2) != 1 || gm.AutomationGetCount(2, 1) != 1)
+            failures.Add($"stage {stage}: unexpected board (igniter {gm.AutomationGetCount(5, 3)}, hidden {gm.AutomationGetCount(2, 2)}/{gm.AutomationGetCount(2, 1)})");
+        gm.AutomationEndDrag();
+
+        // 실패 판정은 손을 뗀 직후(와 지연 검사)에 돈다.
+        bool gameOver = false;
+        float watch = Time.realtimeSinceStartup;
+        while (!gameOver && Time.realtimeSinceStartup - watch < 1f)
+        {
+            gameOver = gm.AutomationGameOverPlaying;
+            yield return null;
+        }
+        if (gameOver)
+            failures.Add($"stage {stage}: game over although CrossBlast can still clear the locked Hidden tiles");
+        float overWait = Time.realtimeSinceStartup;
+        while (gm.AutomationGameOverPlaying && Time.realtimeSinceStartup - overWait < 5f)
+            yield return null;
+        if (GetHearts(ui) != heartsBefore)
+            failures.Add($"stage {stage}: hearts {heartsBefore} -> {GetHearts(ui)} (expected no change)");
+
+        if (failures.Count == 0)
+        {
+            gm.AutomationBeginDrag();
+            foreach (Vector2Int cell in ParseCells("5,2;5,1;5,0;4,0;3,0;2,0;1,0;1,1;1,2;0,2"))
+            {
+                // 마지막 이동으로 클리어되면 경로가 바로 비워져 false가 나올 수 있으므로 클리어 여부로 구분한다.
+                if (!gm.AutomationStep(cell.x, cell.y) && !gm.AutomationStageCleared)
+                {
+                    failures.Add($"stage {stage}: step to {cell} refused after the release");
+                    break;
+                }
+                yield return WaitQuiet(gm);
+            }
+            // 마지막 수는 CrossBlast를 떠나는 수다. 폭발이 0.07초 뒤에 적용돼, 지금은 손을 떼야 클리어가 판정된다.
+            if (!gm.AutomationStageCleared)
+                gm.AutomationEndDrag();
+            float clearWait = Time.realtimeSinceStartup;
+            while (!gm.AutomationStageCleared && Time.realtimeSinceStartup - clearWait < 3f)
+                yield return null;
+            if (!gm.AutomationStageCleared)
+                failures.Add($"stage {stage}: not cleared after CrossBlast removed the locked Hidden tiles");
+            yield return WaitRealtime(1.2f);
+        }
+
+        yield return new ExitPlayMode();
+        Assert.IsEmpty(failures, string.Join("\n", failures));
+    }
+
+    /// <summary>
+    /// 마지막 수가 CrossBlast를 떠나는 수이고, 그 폭발이 남은 칸을 지워야 클리어되는 판(51·92·135).
+    /// 폭발은 0.07초 뒤에 적용되지만 손을 떼지 않아도 클리어돼야 한다.
+    /// </summary>
+    [UnityTest, Timeout(600000)]
+    public IEnumerator CrossBlastFinalMoveClearsWithoutRelease()
+    {
+        if (!EditorApplication.isPlaying)
+        {
+            EditorSceneManager.OpenScene(ScenePath);
+            yield return new EnterPlayMode();
+        }
+        var session = new Session();
+        yield return FindGame(session);
+        GameManager gm = session.gm;
+        GameMainUIController ui = session.ui;
+        Assert.IsNotNull(gm);
+
+        var failures = new List<string>();
+        foreach (int stage in new[] { 51, 92, 135 })
+        {
+            yield return LoadStage(gm, ui, stage);
+            List<Vector2Int> moves = StageManager.LoadSolutionMoves(stage);
+            if (moves == null || moves.Count == 0)
+            {
+                failures.Add($"stage {stage}: no solution");
+                continue;
+            }
+
+            gm.AutomationBeginDrag();
+            for (int i = 0; i < moves.Count && !gm.AutomationStageCleared; i++)
+            {
+                if (!gm.AutomationStep(moves[i].x, moves[i].y) && !gm.AutomationStageCleared)
+                {
+                    failures.Add($"stage {stage}: step {i} refused");
+                    break;
+                }
+                yield return WaitQuiet(gm);
+            }
+
+            // 손은 떼지 않는다.
+            float clearWait = Time.realtimeSinceStartup;
+            while (!gm.AutomationStageCleared && Time.realtimeSinceStartup - clearWait < 1.5f)
+                yield return null;
+            if (!gm.AutomationStageCleared)
+            {
+                failures.Add($"stage {stage}: not cleared while the finger is still down");
+                gm.AutomationEndDrag();
+            }
+            yield return WaitRealtime(1.2f);
+        }
+
+        yield return new ExitPlayMode();
+        Assert.IsEmpty(failures, string.Join("\n", failures));
+    }
+
+    /// <summary>
+    /// 잠긴 채로 CrossBlast에 맞아 0이 된 Hidden 칸은, 나중에 Igniter가 그 그룹을 열어도 화면에 나타나면 안 된다(숫자 0인 칸).
+    /// 216판: CrossBlast (1,2)·(1,1)을 먼저 지나 Hidden (2,2)·(2,1)을 지운 뒤, 한참 뒤에 Igniter (5,3)에 들어간다.
+    /// (지워진 직후에 그룹이 열리면 사라지는 연출이 끝나며 다시 꺼져서 드러나지 않는다. 그래서 사이가 충분히 먼 경로를 쓴다.)
+    /// </summary>
+    [UnityTest, Timeout(600000)]
+    public IEnumerator ConsumedHiddenTileStaysInvisibleWhenItsGroupOpens()
+    {
+        if (!EditorApplication.isPlaying)
+        {
+            EditorSceneManager.OpenScene(ScenePath);
+            yield return new EnterPlayMode();
+        }
+        var session = new Session();
+        yield return FindGame(session);
+        GameManager gm = session.gm;
+        GameMainUIController ui = session.ui;
+        Assert.IsNotNull(gm);
+
+        var failures = new List<string>();
+        var cases = new (int stage, string path, string hidden)[]
+        {
+            (216, "1,2;1,1;1,0;2,0;3,0;4,0;5,0;5,1;5,2;5,3", "2,2;2,1"),
+        };
+        foreach ((int stage, string path, string hiddenCells) in cases)
+        {
+            yield return LoadStage(gm, ui, stage);
+            gm.AutomationBeginDrag();
+            bool stepsOk = true;
+            foreach (Vector2Int cell in ParseCells(path))
+            {
+                if (!gm.AutomationStep(cell.x, cell.y))
+                {
+                    failures.Add($"stage {stage}: step to {cell} refused");
+                    stepsOk = false;
+                    break;
+                }
+                yield return WaitQuiet(gm);
+            }
+            // 등장 연출(릴레이 점등)이 끝날 시간을 준다. 손은 떼지 않는다(떼면 실패 판정이 돈다).
+            yield return WaitRealtime(1f);
+
+            foreach (Vector2Int cell in stepsOk ? ParseCells(hiddenCells) : new List<Vector2Int>())
+            {
+                if (gm.AutomationGetCount(cell.x, cell.y) != 0)
+                {
+                    failures.Add($"stage {stage}: test setup: Hidden {cell} was not removed by CrossBlast (count {gm.AutomationGetCount(cell.x, cell.y)})");
+                    continue;
+                }
+                foreach (HiddenTile hidden in UnityEngine.Object.FindObjectsByType<HiddenTile>(FindObjectsSortMode.None))
+                {
+                    Tile tile = hidden.GetComponent<Tile>();
+                    if (tile == null || tile.X != cell.x || tile.Y != cell.y)
+                        continue;
+                    SpriteRenderer sprite = hidden.GetComponent<SpriteRenderer>();
+                    if (!hidden.IsActivated)
+                        failures.Add($"stage {stage}: test setup: the group of Hidden {cell} was not opened");
+                    if (sprite != null && sprite.enabled)
+                        failures.Add($"stage {stage}: Hidden {cell} with number 0 is visible after its group opened");
+                }
+            }
+            gm.AutomationEndDrag();
+            yield return WaitRealtime(0.3f);
+        }
+
+        yield return new ExitPlayMode();
+        Assert.IsEmpty(failures, string.Join("\n", failures));
+    }
+
+    private sealed class Session
+    {
+        public GameManager gm;
+        public GameMainUIController ui;
+    }
+
+    /// <summary>플레이 모드에 들어간 뒤: GameManager와 UI를 찾고 인트로가 끝날 때까지 기다린다.</summary>
+    private static IEnumerator FindGame(Session session)
+    {
+        // 개발 로그마다 스택 트레이스를 만드는 비용이 커서 테스트 동안에는 끈다.
+        Application.SetStackTraceLogType(LogType.Log, StackTraceLogType.None);
+        float waitStart = Time.realtimeSinceStartup;
+        while (session.gm == null && Time.realtimeSinceStartup - waitStart < 30f)
+        {
+            session.gm = UnityEngine.Object.FindFirstObjectByType<GameManager>();
+            yield return null;
+        }
+        session.ui = UnityEngine.Object.FindFirstObjectByType<GameMainUIController>();
+        float splashWait = Time.realtimeSinceStartup;
+        while (session.ui != null && session.ui.IsSplashActive && Time.realtimeSinceStartup - splashWait < 15f)
+            yield return null;
+    }
+
+    private static List<Vector2Int> ParseCells(string spec)
+    {
+        var cells = new List<Vector2Int>();
+        foreach (string token in spec.Split(';'))
+        {
+            string[] xy = token.Split(',');
+            cells.Add(new Vector2Int(int.Parse(xy[0]), int.Parse(xy[1])));
+        }
+        return cells;
+    }
+
     private static IEnumerator LoadStage(GameManager gm, GameMainUIController ui, int stage)
     {
         float wait = Time.realtimeSinceStartup;
