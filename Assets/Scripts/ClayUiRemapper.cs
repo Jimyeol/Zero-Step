@@ -54,10 +54,15 @@ public static class ClayUiRemapper
                 element.style.backgroundColor = mapped;
         }
 
-        RemapBorder(element, resolved.borderLeftColor, c => element.style.borderLeftColor = c);
-        RemapBorder(element, resolved.borderRightColor, c => element.style.borderRightColor = c);
-        RemapBorder(element, resolved.borderTopColor, c => element.style.borderTopColor = c);
-        RemapBorder(element, resolved.borderBottomColor, c => element.style.borderBottomColor = c);
+        // 람다를 쓰면 요소마다 클로저가 생겨서(0.25초마다 전체 순회) 매핑된 색을 돌려받아 직접 대입한다.
+        if (TryMapBorder(resolved.borderLeftColor, out Color border))
+            element.style.borderLeftColor = border;
+        if (TryMapBorder(resolved.borderRightColor, out border))
+            element.style.borderRightColor = border;
+        if (TryMapBorder(resolved.borderTopColor, out border))
+            element.style.borderTopColor = border;
+        if (TryMapBorder(resolved.borderBottomColor, out border))
+            element.style.borderBottomColor = border;
 
         if (element is TextElement)
         {
@@ -106,14 +111,14 @@ public static class ClayUiRemapper
         return c;
     }
 
-    private static void RemapBorder(VisualElement element, Color c, System.Action<Color> set)
+    private static bool TryMapBorder(Color c, out Color mapped)
     {
+        mapped = c;
         if (c.a <= 0.02f)
-            return;
-        Color mapped = Line;
+            return false;
+        mapped = Line;
         mapped.a = Mathf.Min(1f, c.a);
-        if (!Approximately(mapped, c))
-            set(mapped);
+        return !Approximately(mapped, c);
     }
 
     private static Color MapText(Color c)

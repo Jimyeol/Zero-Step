@@ -407,6 +407,279 @@ public class StageProgressTests
         Assert.IsEmpty(failures, string.Join("\n", failures));
     }
 
+    /// <summary>
+    /// 포탈 판에서 앱을 껐다 켠다(Start가 저장된 판을 바로 올리는 경로). 다시 켠 뒤에도 포탈 판으로 인식돼야 한다:
+    /// 마지막에 포탈로 들어가면 클리어가 아니라 2페이즈가 나오고, 2페이즈까지 풀어야 클리어.
+    /// </summary>
+    [UnityTest, Timeout(600000)]
+    public IEnumerator PortalStageSurvivesAppRestart()
+    {
+        const int stage = 451;
+
+        // 1) 포탈 판을 하던 채로 앱을 끈다. 플레이 모드에 다시 들어가면 도메인이 새로 올라오므로 지역 변수는 구간마다 새로 잡는다.
+        if (EditorApplication.isPlaying)
+            yield return new ExitPlayMode();
+        // 엔딩을 본 저장이 남아 있으면 Start가 크레딧이나 1판으로 가서 저장된 판을 올리지 않는다.
+        FinalEndingProgressStore.ClearEndingProgress();
+        EditorSceneManager.OpenScene(ScenePath);
+        yield return new EnterPlayMode();
+        {
+            var gm = Object.FindFirstObjectByType<GameManager>();
+            var ui = Object.FindFirstObjectByType<GameMainUIController>();
+            Assert.IsNotNull(gm);
+            yield return Wait(2f);
+            gm.AutomationSetFrontier(1);
+            Assert.IsTrue(gm.LoadStageImmediateForDebug(stage), "could not load the portal stage");
+            yield return Settle(gm, ui);
+            Assert.AreEqual(stage, gm.CurrentStageIndex);
+            Assert.AreEqual(1, gm.AutomationPortalPhase, "portal phase before the restart");
+        }
+        yield return new ExitPlayMode();
+
+        // 2) 다시 켠다: 저장된 진행도대로 포탈 판이 바로 올라온다.
+        EditorSceneManager.OpenScene(ScenePath);
+        yield return new EnterPlayMode();
+        {
+            var gm = Object.FindFirstObjectByType<GameManager>();
+            var ui = Object.FindFirstObjectByType<GameMainUIController>();
+            Assert.IsNotNull(gm);
+            yield return Wait(2f);
+            float splashWait = Time.realtimeSinceStartup;
+            while (ui != null && ui.IsSplashActive && Time.realtimeSinceStartup - splashWait < 15f)
+                yield return null;
+            yield return Settle(gm, ui);
+            var failures = new List<string>();
+            Check(failures, gm.CurrentStageIndex == stage, $"restart opened stage {gm.CurrentStageIndex} (expected {stage})");
+            Check(failures, gm.AutomationPortalPhase == 1, $"portal phase after the restart = {gm.AutomationPortalPhase} (expected 1)");
+
+            List<Vector2Int> phase1 = StageManager.LoadSolutionMoves(stage, 1);
+            List<Vector2Int> phase2 = StageManager.LoadSolutionMoves(stage, 2);
+            Assert.IsNotNull(phase1);
+            Assert.IsNotNull(phase2);
+            yield return PlayMoves(gm, phase1, "phase 1 after the restart", failures);
+            Check(failures, !gm.AutomationStageCleared, "portal entry cleared the stage after a restart (phase 2 skipped)");
+            float wait = Time.realtimeSinceStartup;
+            while ((gm.AutomationPortalTransitioning || gm.AutomationPortalPhase != 2) && !gm.AutomationStageCleared && Time.realtimeSinceStartup - wait < 4f)
+                yield return null;
+            Check(failures, gm.AutomationPortalPhase == 2, $"phase 2 did not appear after a restart (phase {gm.AutomationPortalPhase})");
+
+            if (gm.AutomationPortalPhase == 2)
+            {
+                yield return Wait(0.3f);
+                yield return PlayMoves(gm, phase2, "phase 2 after the restart", failures);
+                wait = Time.realtimeSinceStartup;
+                while (!gm.AutomationStageCleared && Time.realtimeSinceStartup - wait < 3f)
+                    yield return null;
+                Check(failures, gm.AutomationStageCleared, "stage not cleared after phase 2");
+                yield return WaitForStage(gm, stage + 1);
+            }
+
+            yield return new ExitPlayMode();
+            Assert.IsEmpty(failures, string.Join("\n", failures));
+        }
+    }
+
+    /// <summary>
+    /// 판을 깬 순간 다음에 할 판이 바로 저장되고(연출·전면 광고 중 앱이 꺼져도 깬 판을 다시 하지 않게),
+    /// 다음 판으로 넘어가는 동안의 스킵·리셋은 무시된다(한 판을 건너뛰지 않게).
+    /// </summary>
+    [UnityTest, Timeout(600000)]
+    public IEnumerator ClearSavesNextStageAndIgnoresSkipAndReset()
+    {
+        if (!EditorApplication.isPlaying)
+        {
+            EditorSceneManager.OpenScene(ScenePath);
+            yield return new EnterPlayMode();
+        }
+        var gm = Object.FindFirstObjectByType<GameManager>();
+        var ui = Object.FindFirstObjectByType<GameMainUIController>();
+        Assert.IsNotNull(gm);
+        yield return Wait(2f);
+        var failures = new List<string>();
+        const int stage = 33;
+        StageStarsStore.Clear();
+        gm.AutomationSetFrontier(1);
+        gm.LoadStageImmediateForDebug(stage);
+        yield return Settle(gm, ui);
+
+        yield return PlaySolution(gm, stage, failures);
+        Check(failures, gm.AutomationStageCleared && gm.CurrentStageIndex == stage, $"expected to be in the clear sequence of stage {stage}");
+        int savedStage = ES3.KeyExists("StageProgress") ? ES3.Load<int>("StageProgress") : -1;
+        int savedFrontier = ES3.KeyExists("StageFrontier") ? ES3.Load<int>("StageFrontier") : -1;
+        Check(failures, savedStage == stage + 1, $"saved stage right after the clear = {savedStage} (expected {stage + 1})");
+        Check(failures, savedFrontier == stage + 1, $"saved frontier right after the clear = {savedFrontier} (expected {stage + 1})");
+
+        Check(failures, !gm.LoadNextStageImmediate(), "skip accepted during the clear sequence");
+        gm.ResetCurrentStage();
+        Check(failures, !gm.AutomationGameOverPlaying, "reset started during the clear sequence");
+
+        yield return WaitForStage(gm, stage + 1);
+        yield return Settle(gm, ui);
+        Check(failures, gm.CurrentStageIndex == stage + 1 && gm.StageFrontier == stage + 1,
+            $"after the clear: current {gm.CurrentStageIndex} frontier {gm.StageFrontier} (expected {stage + 1})");
+
+        yield return new ExitPlayMode();
+        Assert.IsEmpty(failures, string.Join("\n", failures));
+    }
+
+    /// <summary>
+    /// 드래그 도중 창(지도)이 열리면 손을 뗀 것으로 처리돼야 한다: 지나온 칸이 확정되고, 창을 닫은 뒤 그 자리에서 이어서 풀 수 있다.
+    /// </summary>
+    [UnityTest, Timeout(600000)]
+    public IEnumerator OverlayOpenedMidDragCommitsTheMove()
+    {
+        if (!EditorApplication.isPlaying)
+        {
+            EditorSceneManager.OpenScene(ScenePath);
+            yield return new EnterPlayMode();
+        }
+        var gm = Object.FindFirstObjectByType<GameManager>();
+        var ui = Object.FindFirstObjectByType<GameMainUIController>();
+        Assert.IsNotNull(gm);
+        Assert.IsNotNull(ui);
+        yield return Wait(2f);
+        var failures = new List<string>();
+        const int stage = 33;
+        const int firstMoves = 3;
+        gm.AutomationSetFrontier(1);
+        gm.LoadStageImmediateForDebug(stage);
+        yield return Settle(gm, ui);
+        List<Vector2Int> moves = StageManager.LoadSolutionMoves(stage);
+        Assert.IsTrue(moves != null && moves.Count > firstMoves + 1, "test setup: solution too short");
+
+        Check(failures, gm.AutomationBeginDrag(), "drag refused");
+        for (int i = 0; i < firstMoves; i++)
+        {
+            Check(failures, gm.AutomationStep(moves[i].x, moves[i].y), $"step {i} refused");
+            float quiet = Time.realtimeSinceStartup;
+            while (gm.AutomationHasPendingMutations && Time.realtimeSinceStartup - quiet < 1f)
+                yield return null;
+        }
+
+        Check(failures, ui.OpenStageMap(), "map did not open mid-drag");
+        yield return Wait(0.2f);
+        Check(failures, !gm.AutomationIsDragging, "still dragging behind the open map");
+        Check(failures, gm.AutomationCurrentCell == moves[firstMoves - 1],
+            $"position after the map opened = {gm.AutomationCurrentCell} (expected {moves[firstMoves - 1]}: the moves already made must be kept)");
+        ui.CloseStageMap();
+        yield return Wait(0.2f);
+
+        // 그 자리에서 나머지 정답을 이어서 두면 클리어.
+        if (failures.Count == 0)
+        {
+            Check(failures, gm.AutomationBeginDrag(), "drag refused after closing the map");
+            for (int i = firstMoves; i < moves.Count && !gm.AutomationStageCleared; i++)
+            {
+                if (!gm.AutomationStep(moves[i].x, moves[i].y) && !gm.AutomationStageCleared)
+                {
+                    failures.Add($"step {i} refused after closing the map");
+                    break;
+                }
+                float quiet = Time.realtimeSinceStartup;
+                while (gm.AutomationHasPendingMutations && Time.realtimeSinceStartup - quiet < 1f)
+                    yield return null;
+            }
+            float wait = Time.realtimeSinceStartup;
+            while (!gm.AutomationStageCleared && Time.realtimeSinceStartup - wait < 3f)
+                yield return null;
+            Check(failures, gm.AutomationStageCleared, "stage not cleared after continuing from the committed position");
+            yield return WaitForStage(gm, stage + 1);
+        }
+
+        yield return new ExitPlayMode();
+        Assert.IsEmpty(failures, string.Join("\n", failures));
+    }
+
+    /// <summary>엔딩을 본 뒤 1000판을 다시 깨도 첫 엔딩의 기록(스냅샷)과 상태는 그대로여야 한다.</summary>
+    [UnityTest, Timeout(600000)]
+    public IEnumerator ReplayingTheFinalStageKeepsTheFirstEndingRecord()
+    {
+        const long firstClearUnix = 1234567890L;
+
+        // 엔딩을 이미 본 저장을 만든다(첫 클리어 시각을 알아볼 수 있는 값으로).
+        if (EditorApplication.isPlaying)
+            yield return new ExitPlayMode();
+        FinalEndingSnapshot first = FinalEndingProgressStore.CreateFinalSnapshot();
+        first.stage1000ClearUnix = firstClearUnix;
+        FinalEndingProgressStore.SavePendingEndingResume(first);
+        FinalEndingProgressStore.MarkEndingCompletedReplayable();
+        EditorSceneManager.OpenScene(ScenePath);
+        yield return new EnterPlayMode();
+        {
+            var gm = Object.FindFirstObjectByType<GameManager>();
+            var ui = Object.FindFirstObjectByType<GameMainUIController>();
+            Assert.IsNotNull(gm);
+            yield return Wait(2f);
+            // 엔딩을 본 저장이면 인트로 뒤에 홈 화면이 뜬다. 열려 있으면 드래그가 끊기므로 닫고 시작한다.
+            float homeWait = Time.realtimeSinceStartup;
+            while (ui != null && (ui.IsSplashActive || !ui.IsHomeScreenOpen) && Time.realtimeSinceStartup - homeWait < 6f)
+                yield return null;
+            if (ui != null && ui.IsHomeScreenOpen)
+                ui.CloseHomeScreen();
+            yield return Settle(gm, ui);
+
+            var failures = new List<string>();
+            int finalStage = FinalEndingProgressStore.FinalStageIndex;
+            Check(failures, gm.LoadStageImmediateForDebug(finalStage), "could not load the final stage");
+            yield return Settle(gm, ui);
+            yield return PlaySolution(gm, finalStage, failures);
+
+            FinalEndingState state = FinalEndingProgressStore.LoadEndingState();
+            Check(failures, state == FinalEndingState.CompletedReplayable, $"ending state after replaying the final stage = {state} (expected CompletedReplayable)");
+            FinalEndingProgressStore.TryLoadEndingProgress(out _, out FinalEndingSnapshot saved);
+            Check(failures, saved != null && saved.stage1000ClearUnix == firstClearUnix,
+                $"the first ending record was overwritten (clear time {(saved != null ? saved.stage1000ClearUnix : -1)}, expected {firstClearUnix})");
+
+            yield return new ExitPlayMode();
+            FinalEndingProgressStore.ClearEndingProgress();
+            Assert.IsEmpty(failures, string.Join("\n", failures));
+        }
+    }
+
+    /// <summary>
+    /// 데이터 초기화는 스테이지 진행도뿐 아니라 연구소 판 번호, 힌트·스킵 충전, 하트 안내 기록도 처음 상태로 돌린다.
+    /// </summary>
+    [UnityTest, Timeout(600000)]
+    public IEnumerator ResetDataAlsoClearsLabAssistAndTips()
+    {
+        if (!EditorApplication.isPlaying)
+        {
+            EditorSceneManager.OpenScene(ScenePath);
+            yield return new EnterPlayMode();
+        }
+        var gm = Object.FindFirstObjectByType<GameManager>();
+        var ui = Object.FindFirstObjectByType<GameMainUIController>();
+        Assert.IsNotNull(gm);
+        Assert.IsNotNull(ui);
+        yield return Wait(2f);
+        var failures = new List<string>();
+        const System.Reflection.BindingFlags privateInstance = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic;
+        gm.AutomationSetFrontier(1);
+        gm.LoadStageImmediateForDebug(40);
+        yield return Settle(gm, ui);
+
+        PlayerPrefs.SetInt("ZeroStep.LabStage", 7);
+        PlayerPrefs.SetInt("ZeroStep.HeartTipShown", 1);
+        var skipCharges = typeof(GameMainUIController).GetField("skipCharges", privateInstance);
+        var hintCharges = typeof(GameMainUIController).GetField("hintCharges", privateInstance);
+        skipCharges.SetValue(ui, 0);
+        hintCharges.SetValue(ui, 0);
+
+        var confirmReset = typeof(GameMainUIController).GetMethod("ConfirmResetData", privateInstance);
+        Assert.IsNotNull(confirmReset, "ConfirmResetData not found");
+        confirmReset.Invoke(ui, null);
+        yield return Settle(gm, ui);
+
+        Check(failures, gm.CurrentStageIndex == 1 && gm.StageFrontier == 1, $"after the reset: current {gm.CurrentStageIndex} frontier {gm.StageFrontier}");
+        Check(failures, GameManager.SavedLabStage == 1, $"lab stage after the reset = {GameManager.SavedLabStage} (expected 1)");
+        Check(failures, !PlayerPrefs.HasKey("ZeroStep.HeartTipShown"), "heart tip flag survived the reset");
+        Check(failures, (int)skipCharges.GetValue(ui) == 1, $"skip charges after the reset = {skipCharges.GetValue(ui)} (expected 1)");
+        Check(failures, (int)hintCharges.GetValue(ui) == 3, $"hint charges after the reset = {hintCharges.GetValue(ui)} (expected 3)");
+
+        yield return new ExitPlayMode();
+        Assert.IsEmpty(failures, string.Join("\n", failures));
+    }
+
     private static IEnumerable<Vector2Int> NeighborsOf(Vector2Int c)
     {
         yield return c + Vector2Int.up;

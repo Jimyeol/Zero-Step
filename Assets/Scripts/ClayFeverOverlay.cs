@@ -26,12 +26,17 @@ public sealed class ClayFeverOverlay : VisualElement
     private int secondsLeft = 99;
     private float secondsBumpTime = -10f;
     private IVisualElementScheduledItem tick;
+    // 테두리 점은 크기가 바뀔 때만 다시 계산한다(매 프레임 List 할당 방지).
+    private Rect cachedRect;
+    private List<Vector2> cachedPoints;
 
     public ClayFeverOverlay(float headerTop)
     {
         this.headerTop = headerTop;
         startTime = Time.unscaledTime;
         pickingMode = PickingMode.Ignore;
+        // 글자 외곽선·무지개 색을 코드가 직접 칠하므로 ClayUiRemapper가 덮어쓰지 않게 한다.
+        AddToClassList("clay-keep");
         style.position = Position.Absolute;
         style.left = 0;
         style.top = 0;
@@ -57,12 +62,14 @@ public sealed class ClayFeverOverlay : VisualElement
         foreach (char c in Title)
         {
             var label = new Label(c == ' ' ? " " : c.ToString()) { pickingMode = PickingMode.Ignore };
+            label.AddToClassList("clay-keep");
             StyleLetter(label, 58f);
             label.style.width = c == ' ' ? 18f : StyleKeyword.Auto;
             letters.Add(label);
             header.Add(label);
         }
         secondsLabel = new Label(string.Empty) { pickingMode = PickingMode.Ignore };
+        secondsLabel.AddToClassList("clay-keep");
         StyleLetter(secondsLabel, 66f);
         secondsLabel.style.marginLeft = 10f;
         secondsLabel.style.display = DisplayStyle.None;
@@ -124,7 +131,8 @@ public sealed class ClayFeverOverlay : VisualElement
                 return;
             }
         }
-        float intensity = Mathf.Max(0.25f, GameplayFeedback.Intensity);
+        // 효과 줄임/최소 단계에서는 움직임도 그에 맞춰 줄인다(0이면 정지).
+        float intensity = GameplayFeedback.Intensity;
         style.opacity = fade;
         UpdateHeader(now, age, intensity);
         frame.MarkDirtyRepaint();
@@ -136,7 +144,7 @@ public sealed class ClayFeverOverlay : VisualElement
         if (float.IsNaN(height) || height < 1f)
             height = Screen.height;
         // 처음: 화면 가운데서 크게 → 0.75초 뒤 상단 자리로 올라간다.
-        float move = Mathf.Clamp01((age - 0.75f) / 0.3f);
+        float move = intensity <= 0f ? 1f : Mathf.Clamp01((age - 0.75f) / 0.3f);
         move = move * move * (3f - 2f * move);
         float centerTop = height * 0.4f;
         header.style.top = Mathf.Lerp(centerTop, headerTop, move);
@@ -147,7 +155,7 @@ public sealed class ClayFeverOverlay : VisualElement
         {
             Label label = letters[i];
             // 글자가 하나씩 튀어나온다(0 → 1.3 → 1, 살짝 회전).
-            float appear = Mathf.Clamp01((age - i * 0.05f) / 0.22f);
+            float appear = intensity <= 0f ? 1f : Mathf.Clamp01((age - i * 0.05f) / 0.22f);
             float pop = appear < 1f ? EaseOutBack(appear) : 1f;
             float spinIn = (1f - appear) * (i % 2 == 0 ? -40f : 40f);
             // 물결: 글자마다 박자에 맞춰 위아래로.
@@ -155,7 +163,7 @@ public sealed class ClayFeverOverlay : VisualElement
             label.style.translate = new Translate(0, wave, 0);
             label.style.rotate = new Rotate(spinIn);
             label.style.scale = new Scale(new Vector3(pop, pop, 1f));
-            Color c = Color.HSVToRGB(Mathf.Repeat(now * 0.45f + i * 0.08f, 1f), 0.85f, 1f);
+            Color c = Color.HSVToRGB(Mathf.Repeat(now * 0.45f * intensity + i * 0.08f, 1f), 0.85f, 1f);
             label.style.color = c;
             label.style.textShadow = new TextShadow { color = new Color(c.r, c.g, c.b, 1f), blurRadius = 18f, offset = Vector2.zero };
         }
@@ -163,9 +171,9 @@ public sealed class ClayFeverOverlay : VisualElement
         if (secondsLabel.style.display == DisplayStyle.Flex)
         {
             float b = Mathf.Clamp01((now - secondsBumpTime) / 0.3f);
-            float s = 1f + 0.5f * (1f - b) * (1f - b);
+            float s = 1f + 0.5f * intensity * (1f - b) * (1f - b);
             secondsLabel.style.scale = new Scale(new Vector3(s, s, 1f));
-            Color red = Color.Lerp(new Color(1f, 0.25f, 0.3f), Color.white, 0.5f + 0.5f * Mathf.Sin(now * 18f));
+            Color red = Color.Lerp(new Color(1f, 0.25f, 0.3f), Color.white, 0.5f + 0.5f * intensity * Mathf.Sin(now * 18f));
             secondsLabel.style.color = red;
             secondsLabel.style.textShadow = new TextShadow { color = new Color(1f, 0.2f, 0.25f, 0.95f), blurRadius = 12f, offset = Vector2.zero };
         }
@@ -187,15 +195,24 @@ public sealed class ClayFeverOverlay : VisualElement
             return;
         float now = Time.unscaledTime;
         float age = now - startTime;
-        float intensity = Mathf.Max(0.25f, GameplayFeedback.Intensity);
+        float motion = GameplayFeedback.Intensity;
+        float intensity = Mathf.Max(0.25f, motion);
         float inset = 12f;
         float radius = Mathf.Min(34f, Mathf.Min(r.width, r.height) * 0.08f);
-        var points = RoundedRectPoints(new Rect(r.x + inset, r.y + inset, r.width - inset * 2f, r.height - inset * 2f), radius, FrameSegments);
+        var rect = new Rect(r.x + inset, r.y + inset, r.width - inset * 2f, r.height - inset * 2f);
+        if (cachedPoints == null || rect != cachedRect)
+        {
+            cachedRect = rect;
+            cachedPoints = RoundedRectPoints(rect, radius, FrameSegments);
+        }
+        var points = cachedPoints;
 
         // 박자 반짝임(마지막 5초는 두 배 빠르게)과 처음에 한 바퀴 불이 들어오는 연출.
         float beat = Urgent ? Beat * 0.5f : Beat;
         float flash = Mathf.Exp(-Mathf.Repeat(age, beat) / beat * 5f);
-        float lit = Mathf.Clamp01(age / 0.55f);
+        // 깜빡임·달리는 빛·색 흐름은 효과 단계에 비례해 줄이고, 최소 단계에서는 정지한다.
+        float lit = motion <= 0f ? 1f : Mathf.Clamp01(age / 0.55f);
+        float flowAge = age * motion;
         float chaseSpeed = Urgent ? 2.6f : 1.4f;
 
         Painter2D p = mgc.painter2D;
@@ -211,10 +228,10 @@ public sealed class ClayFeverOverlay : VisualElement
                 float u = i / (float)count;
                 if (u > lit)
                     break;
-                float chase = 0.6f + 0.4f * Mathf.Max(0f, Mathf.Sin((u * 6f - age * chaseSpeed) * Mathf.PI * 2f));
-                float twinkle = (i % 2 == 0) == (Mathf.Repeat(age, beat * 2f) < beat) ? 1f : 0.75f;
-                float a = alphaBase * chase * twinkle * (0.7f + 0.3f * flash) * intensity;
-                Color c = Color.HSVToRGB(Mathf.Repeat(u * 2f - age * 0.35f, 1f), layer == 2 ? 0.7f : 0.95f, 1f);
+                float chase = 1f - 0.4f * motion * (1f - Mathf.Max(0f, Mathf.Sin((u * 6f - flowAge * chaseSpeed) * Mathf.PI * 2f)));
+                float twinkle = (i % 2 == 0) == (Mathf.Repeat(age, beat * 2f) < beat) ? 1f : 1f - 0.25f * motion;
+                float a = alphaBase * chase * twinkle * (1f - 0.3f * motion * (1f - flash)) * intensity;
+                Color c = Color.HSVToRGB(Mathf.Repeat(u * 2f - flowAge * 0.35f, 1f), layer == 2 ? 0.7f : 0.95f, 1f);
                 c.a = Mathf.Clamp01(a);
                 p.strokeColor = c;
                 p.BeginPath();

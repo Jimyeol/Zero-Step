@@ -2,6 +2,7 @@ using System;
 using System.Collections;
 using System.Collections.Generic;
 using UnityEngine;
+using UnityEngine.InputSystem;
 using UnityEngine.UIElements;
 #if UNITY_EDITOR
 using UnityEditor;
@@ -1095,8 +1096,68 @@ public class GameMainUIController : MonoBehaviour
         ClayUiRemapper.Apply(uiDocument.rootVisualElement);
     }
 
+    private float lastBackPressTime = -10f;
+
+    // Android 뒤로가기(Esc): 맨 위 창 하나만 닫고, 창이 없으면 두 번 눌러 종료한다.
+    private void HandleBackKey()
+    {
+        var keyboard = Keyboard.current;
+        if (keyboard == null || !keyboard.escapeKey.wasPressedThisFrame)
+            return;
+
+        // 닫으면 안 되는 상태: 스플래시/인트로, 하트 소진 팝업, 엔딩, 홈 화면.
+        if (isSplashActive || isWaitingForHeartRefill || isEndingOverlayOpen)
+            return;
+
+        if (resetConfirmOverlay != null && resetConfirmOverlay.style.display.value == DisplayStyle.Flex)
+        {
+            HideResetDataConfirmPopup();
+            return;
+        }
+        if (isLanguageSelectionPopupOpen)
+        {
+            HideLanguageSelectionPopup();
+            return;
+        }
+        if (isTutorialPopupOpen)
+        {
+            CloseTutorialPopup();
+            return;
+        }
+        if (isDebugStageJumpPopupOpen)
+        {
+            HideDebugStageJumpPopup();
+            return;
+        }
+        if (isSettingPopupOpen)
+        {
+            HideSettingPopup();
+            return;
+        }
+        if (isStageMapOpen)
+        {
+            CloseStageMap();
+            return;
+        }
+        if (isHomeScreenOpen)
+            return;
+
+        // 에디터에서 Esc가 테스트를 방해하지 않도록 종료 안내는 Android에서만 동작한다.
+        if (Application.platform != RuntimePlatform.Android)
+            return;
+
+        if (Time.unscaledTime - lastBackPressTime <= 2f)
+        {
+            Application.Quit();
+            return;
+        }
+        lastBackPressTime = Time.unscaledTime;
+        ShowGameplaySnackbar("snackbar_back_again_to_exit", 2f);
+    }
+
     private void Update()
     {
+        HandleBackKey();
         UpdateClayUiRemap();
         UpdatePendingChallengeChip();
         UpdatePendingHomeScreen();
@@ -3060,8 +3121,16 @@ public class GameMainUIController : MonoBehaviour
             return before != charges;
         }
 
+        // 기기 시계를 앞으로 돌렸다 되돌린 경우 충전이 먼 미래로 막히지 않도록 상한을 둔다.
+        // 고친 시각은 저장해야 다음 실행에서 타이머가 처음부터 다시 돌지 않는다.
+        bool clockCorrected = false;
         if (nextRechargeUnix <= 0L)
             nextRechargeUnix = now + rechargeSeconds;
+        else if (nextRechargeUnix - now > rechargeSeconds)
+        {
+            nextRechargeUnix = now + rechargeSeconds;
+            clockCorrected = true;
+        }
 
         while (charges < maxCharges && nextRechargeUnix > 0L && now >= nextRechargeUnix)
         {
@@ -3078,7 +3147,7 @@ public class GameMainUIController : MonoBehaviour
                 nextRechargeUnix = 0L;
         }
 
-        return before != charges;
+        return before != charges || clockCorrected;
     }
 
     private void NormalizeAssistRechargeTimers(long now)
@@ -3484,9 +3553,24 @@ public class GameMainUIController : MonoBehaviour
             skipButton.SetEnabled(!FinalEndingProgressStore.IsFinalStageIndex(currentStageIndexForUI));
     }
 
+    // 0.5초마다 불리는 경로라 매번 저장 파일을 열지 않도록 처음 한 번만 읽어 캐시한다.
+    private bool removeAdsEntitledCached;
+    private bool removeAdsEntitledCacheValid;
+
     private bool IsRemoveAdsEntitled()
     {
-        return LoadSettingBool(SaveKeyRemoveAdsEntitlement, false);
+        if (!removeAdsEntitledCacheValid)
+        {
+            removeAdsEntitledCached = LoadSettingBool(SaveKeyRemoveAdsEntitlement, false);
+            removeAdsEntitledCacheValid = true;
+        }
+        return removeAdsEntitledCached;
+    }
+
+    // 결제 연동 등으로 권한 값이 바뀌면 호출해 다음 조회 때 다시 읽게 한다.
+    private void InvalidateRemoveAdsEntitlementCache()
+    {
+        removeAdsEntitledCacheValid = false;
     }
 
     private long GetRemainingRechargeSeconds(long nextRechargeUnix)
@@ -6788,7 +6872,11 @@ public class GameMainUIController : MonoBehaviour
     private void ApplyLocalizationForCurrentLanguage()
     {
         if (stageTitleLabel != null)
-            stageTitleLabel.text = T("stage_title");
+        {
+            // 무한 연구소 중에는 LAB 제목을 유지한다(피버 HUD는 매 틱 다시 쓴다).
+            var labGm = FindFirstObjectByType<GameManager>();
+            stageTitleLabel.text = labGm != null && labGm.IsLabActive ? T("lab_title") : T("stage_title");
+        }
 
         if (settingTitleTextLabel != null)
             settingTitleTextLabel.text = T("settings_title");
@@ -7424,6 +7512,28 @@ public class GameMainUIController : MonoBehaviour
             if (ES3.KeyExists(SaveKeyLanguageSelection)) ES3.DeleteKey(SaveKeyLanguageSelection);
             if (ES3.KeyExists(SaveKeyCurrentHearts)) ES3.DeleteKey(SaveKeyCurrentHearts);
             if (ES3.KeyExists(SaveKeyCurrentHeartsMax)) ES3.DeleteKey(SaveKeyCurrentHeartsMax);
+            // 힌트·스킵 충전, 하트 대기 타이머, 튜토리얼 확인 플래그도 함께 지운다.
+            // 광고 제거 권한(RemoveAdsEntitled)은 결제 자산이라 의도적으로 남긴다.
+            string[] extraKeys =
+            {
+                SaveKeyHintCharges, SaveKeyHintNextRechargeUnix,
+                SaveKeySkipCharges, SaveKeySkipNextRechargeUnix,
+                SaveKeyHeartWaitRefillUnix
+            };
+            for (int i = 0; i < extraKeys.Length; i++)
+            {
+                if (ES3.KeyExists(extraKeys[i])) ES3.DeleteKey(extraKeys[i]);
+            }
+            for (int i = 0; i < helpTutorialEntries.Count; i++)
+            {
+                string tutorialId = helpTutorialEntries[i] != null ? helpTutorialEntries[i].id : null;
+                if (string.IsNullOrEmpty(tutorialId))
+                    continue;
+                string dismissedKey = GetTutorialDismissedKey(tutorialId);
+                string seenKey = GetTutorialSeenInSettingsKey(tutorialId);
+                if (ES3.KeyExists(dismissedKey)) ES3.DeleteKey(dismissedKey);
+                if (ES3.KeyExists(seenKey)) ES3.DeleteKey(seenKey);
+            }
         }
         catch (Exception e)
         {
@@ -7436,12 +7546,39 @@ public class GameMainUIController : MonoBehaviour
         PlayerPrefs.DeleteKey(SaveKeyLanguageSelection);
         PlayerPrefs.DeleteKey(SaveKeyCurrentHearts);
         PlayerPrefs.DeleteKey(SaveKeyCurrentHeartsMax);
+        PlayerPrefs.DeleteKey(SaveKeyHintCharges);
+        PlayerPrefs.DeleteKey(SaveKeyHintNextRechargeUnix);
+        PlayerPrefs.DeleteKey(SaveKeySkipCharges);
+        PlayerPrefs.DeleteKey(SaveKeySkipNextRechargeUnix);
+        PlayerPrefs.DeleteKey(SaveKeyHeartWaitRefillUnix);
+        for (int i = 0; i < helpTutorialEntries.Count; i++)
+        {
+            string tutorialId = helpTutorialEntries[i] != null ? helpTutorialEntries[i].id : null;
+            if (string.IsNullOrEmpty(tutorialId))
+                continue;
+            PlayerPrefs.DeleteKey(GetTutorialDismissedKey(tutorialId));
+            PlayerPrefs.DeleteKey(GetTutorialSeenInSettingsKey(tutorialId));
+        }
+        // 하트 안내 말풍선도 다시 보이게 한다. IntroSeen은 인트로 스킵 허용 플래그라 의도적으로 남긴다.
+        PlayerPrefs.DeleteKey(HeartTipShownPreferenceKey);
         PlayerPrefs.Save();
 
         FinalEndingProgressStore.ClearEndingProgress();
         AchievementProgressStore.ClearProgress();
         StageStarsStore.Clear();
         GameManager.ClearSavedStageProgress();
+        GameManager.ClearSavedLabStage();
+
+        // 메모리 값도 초기 상태로 되돌린다.
+        hintCharges = MaxHintCharges;
+        skipCharges = MaxSkipCharges;
+        hintNextRechargeUnix = 0L;
+        skipNextRechargeUnix = 0L;
+        idleStageHintBonus = 0;
+        stuckHintStage = 0;
+        freeSkipStage = 0;
+        StopSkipButtonBounce();
+        heartWaitRefillUnix = 0L;
 
         isSoundOn = true;
         isVibrationOn = true;

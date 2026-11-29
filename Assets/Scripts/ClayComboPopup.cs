@@ -141,7 +141,8 @@ public sealed class ClayScreenFlash : VisualElement
 
     public ClayScreenFlash(float peakAlpha)
     {
-        peak = Mathf.Clamp01(peakAlpha);
+        // 효과 줄임은 세기에 비례해 약하게, 최소는 아예 보이지 않게(광과민 배려).
+        peak = Mathf.Clamp01(peakAlpha * GameplayFeedback.Intensity);
         startTime = Time.unscaledTime;
         pickingMode = PickingMode.Ignore;
         AddToClassList("clay-keep");
@@ -154,6 +155,8 @@ public sealed class ClayScreenFlash : VisualElement
         c.a = 1f;
         style.backgroundColor = c;
         style.opacity = peak;
+        if (peak <= 0f)
+            style.display = DisplayStyle.None;
         ticker = schedule.Execute(Animate).Every(16);
     }
 

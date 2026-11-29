@@ -489,6 +489,9 @@ public partial class GameManager : MonoBehaviour
 
             if (mainUI != null)
             {
+                // 크레딧을 이어 보는 경로에서도 진행 위치를 읽어 둔다. 빠지면 이 세션 동안 지도가 1~3판만 열리고 진행도가 저장되지 않는다.
+                stageFrontier = LoadSavedFrontier(FinalEndingProgressStore.FinalStageIndex);
+                hasLoadedStageProgress = true;
                 ConfigureDeviceMaxFrameRate();
                 return;
             }
@@ -501,6 +504,9 @@ public partial class GameManager : MonoBehaviour
         totalStepsCommitted = 0;
         StageData data = StageManager.LoadStage(currentStageIndex);
         UpdateVerboseStage6DebugState(data);
+        // 포탈 판에서 앱을 다시 켠 경우에도 1페이즈로 시작해야 한다(ApplyLoadedStageData와 같은 처리).
+        // 빠지면 포탈 판으로 인식되지 않아 포탈에 들어가는 순간 2페이즈 없이 클리어된다.
+        SetupPortalForLoadedStage(data);
         if (data != null)
             CreateGridFromStageData(data);
         else
@@ -709,6 +715,9 @@ public partial class GameManager : MonoBehaviour
             return false;
         if (labActive)
             return LabSkipBoard();
+        // 클리어 연출 중에는 이미 다음 판으로 넘어가는 중이다. 여기서 또 넘기면 한 판을 건너뛴다.
+        if (stageCleared)
+            return false;
         // 최종 스테이지는 스킵으로 넘길 수 없다. 엔딩은 정상 클리어 경로에서만 열린다.
         if (IsOnFinalStage)
             return false;
@@ -759,28 +768,33 @@ public partial class GameManager : MonoBehaviour
         CancelFever();
         CancelLab();
         if (isGameOverSequencePlaying)
-            return;
-
-        int previousStageIndex = currentStageIndex;
-        if (pathLitClearRoutine != null)
         {
-            StopCoroutine(pathLitClearRoutine);
-            pathLitClearRoutine = null;
+            // 실패·리셋 연출 중에는 판을 바꿀 수 없으므로 연출이 끝난 뒤에 초기화한다.
+            // 그때까지는 메모리의 옛 진행도를 저장하지 않는다(SaveStageProgress): 저장은 이미 지워져 있어 앱이 꺼져도 1판부터 시작한다.
+            if (!progressResetPending)
+            {
+                progressResetPending = true;
+                // 하트가 없어 연출이 충전을 기다리는 중이면 영영 끝나지 않으므로 하트부터 채운다.
+                ResetMainUIHeartsForNewStage();
+                StartCoroutine(ResetProgressAfterGameOverSequence());
+            }
+            return;
         }
 
-        ResetTrail();
-        ClearPendingBlockNoteQueue();
+        int previousStageIndex = currentStageIndex;
+        // 일반 스테이지 전환과 같은 정리를 한다(클리어 대기 코루틴, 블랙아웃 연출, 실패 추적, 힌트 등).
+        PrepareForStageTransition();
         linkSystem?.ClearPathLit();
-        ClearHintPreview();
-        currentPath.Clear();
-        isDragging = false;
         stageCleared = false;
         totalStepsCommitted = 0;
         currentStageIndex = 1;
         stageFrontier = 1;
+        clearedNextStageIndex = 0;
 
         StageData data = StageManager.LoadStage(1);
         UpdateVerboseStage6DebugState(data);
+        // 포탈 판에서 초기화해도 포탈 상태(2페이즈, 옛 판 데이터)가 1판에 남지 않게 한다.
+        SetupPortalForLoadedStage(data);
         ClearTiles();
         if (data != null)
         {
@@ -808,6 +822,16 @@ public partial class GameManager : MonoBehaviour
             { "to_stage_index", currentStageIndex }
         });
         HandleStageStarted("progress_reset");
+    }
+
+    private bool progressResetPending;
+
+    private IEnumerator ResetProgressAfterGameOverSequence()
+    {
+        while (isGameOverSequencePlaying)
+            yield return null;
+        progressResetPending = false;
+        ResetProgressAndRestartToFirstStage();
     }
 
     public bool ReturnToFirstStageFromFinalEnding()
@@ -894,14 +918,9 @@ public partial class GameManager : MonoBehaviour
         if (overlayOpen)
         {
             ClearHintPreview();
+            // 드래그 도중 창이 열리면 손을 뗀 것과 똑같이 처리한다(이동을 확정하고 승리·실패를 검사).
             if (isDragging)
-            {
-                isDragging = false;
-                currentPath.Clear();
-                ResetTrail();
-                linkSystem?.ClearPathLit();
-                gameplayFeedback?.ClearPath();
-            }
+                ReleaseActiveDrag();
             return;
         }
 
@@ -1648,22 +1667,7 @@ public partial class GameManager : MonoBehaviour
 
         // 손 뗄 때는 항상 커밋(터치만 해도 하트비트·라인 갱신). 타일 추가는 pointerHeld일 때만 해서 터치만 할 때 DecreaseNumber 방지.
         if (pointerUp)
-        {
-            gameplayFeedback?.DragReleased(currentPath.Count > 0 ? currentPath[currentPath.Count - 1] : currentStartTile);
-            gameplayFeedback?.ReleasePath();
-            ClearMoveRuleSnackbarState();
-            bool movedThisStroke = isDragging && currentPath.Count > 1;
-            isDragging = false;
-            ResetTrail();
-            CommitPathAndSetCurrentPosition();
-            CheckVictoryCondition(currentStartTile);
-            // 클리어를 먼저 검사. 모든 타일 0이면 데드락 검사와 겹치므로 클리어 우선 (그렇지 않으면 게임오버로 잘못 처리됨)
-            CheckStageClear();
-            if (!stageCleared && CheckAndHandleBoardFailure(currentStartTile))
-            { /* 실패 판정이면 GameOver 연출은 CheckAndHandleBoardFailure 내부에서 시작 */ }
-            else
-                CheckLabOneStrokeLifted(movedThisStroke);
-        }
+            ReleaseActiveDrag();
 
         if (isDragging)
         {
@@ -1673,6 +1677,29 @@ public partial class GameManager : MonoBehaviour
 
         // Multi-Color Neon: 그라데이션 색상 순환 + 특수 타일 밟았을 때 0.2초 Lerp
         UpdateNeonTrailColor();
+    }
+
+    /// <summary>
+    /// 손을 뗀 것으로 처리한다: 지나온 경로를 확정하고 승리·실패를 검사한다.
+    /// 드래그 도중 창이 열리거나 앱이 내려갈 때도 이 처리를 쓴다. 지나온 칸의 숫자는 이미 줄어 있으므로,
+    /// 경로만 버리면 보드는 소비됐는데 현재 위치만 옛 칸으로 돌아가 입력이 막힌다.
+    /// </summary>
+    private void ReleaseActiveDrag()
+    {
+        gameplayFeedback?.DragReleased(currentPath.Count > 0 ? currentPath[currentPath.Count - 1] : currentStartTile);
+        gameplayFeedback?.ReleasePath();
+        ClearMoveRuleSnackbarState();
+        bool movedThisStroke = isDragging && currentPath.Count > 1;
+        isDragging = false;
+        ResetTrail();
+        CommitPathAndSetCurrentPosition();
+        CheckVictoryCondition(currentStartTile);
+        // 클리어를 먼저 검사. 모든 타일 0이면 데드락 검사와 겹치므로 클리어 우선 (그렇지 않으면 게임오버로 잘못 처리됨)
+        CheckStageClear();
+        if (!stageCleared && CheckAndHandleBoardFailure(currentStartTile))
+        { /* 실패 판정이면 GameOver 연출은 CheckAndHandleBoardFailure 내부에서 시작 */ }
+        else
+            CheckLabOneStrokeLifted(movedThisStroke);
     }
 
     private Vector2 GetPointerScreenPosition()
@@ -2303,7 +2330,13 @@ public partial class GameManager : MonoBehaviour
 
                     float remainingVisibleTime = showFeedback && !aborted ? HintLoadingMinimumVisibleSeconds - (Time.realtimeSinceStartup - loadingStartedAt) : 0f;
                     if (remainingVisibleTime > 0f)
+                    {
                         yield return new WaitForSecondsRealtime(remainingVisibleTime);
+                        // 로딩 표시 시간을 채우는 사이 보드가 바뀌었으면(되돌리기·리셋 등) 찾은 결과는 쓸 수 없다.
+                        // 그대로 넘기면 힌트 표시 쪽이 캐시 없이 메인 스레드에서 전체 탐색(최대 4초)을 다시 돈다.
+                        if (requestBoardVersion != boardVersion || isDragging || stageCleared || isGameOverSequencePlaying)
+                            aborted = true;
+                    }
                 }
             }
         }
@@ -2822,6 +2855,8 @@ public partial class GameManager : MonoBehaviour
         DevLog.Log($"[힌트 없음] stage={currentStageIndex} boardVersion={boardVersion} start={DescribeTileForDebug(currentStartTile)} previous={DescribeTileForDebug(GetHintPreviousTile())} remaining={GetTotalRemainingCount()} dragging={isDragging} cleared={stageCleared} gameOver={isGameOverSequencePlaying} solver={cachedHintSolverStatus}");
     }
 
+    // 로그용 경로 재생·문자열 조합은 릴리스 빌드에 남길 이유가 없다(DevLog 호출만 지워지고 본문 계산은 남아 있었다).
+    [System.Diagnostics.Conditional("UNITY_EDITOR"), System.Diagnostics.Conditional("DEVELOPMENT_BUILD")]
     private void LogHintPreviewPlan(List<Tile> path)
     {
         if (path == null || path.Count <= 1)
@@ -4477,13 +4512,39 @@ public partial class GameManager : MonoBehaviour
         TrackStageCleared(clearType);
         if (FinalEndingProgressStore.IsFinalStageIndex(currentStageIndex))
         {
-            FinalEndingSnapshot snapshot = FinalEndingProgressStore.CreateFinalSnapshot();
-            FinalEndingProgressStore.SavePendingEndingResume(snapshot);
+            // 엔딩을 이미 본 뒤 1000판을 다시 깬 경우: 첫 엔딩의 기록(걸린 날·플레이 시간·칭호)과 상태를 덮어쓰지 않고
+            // 저장된 기록으로 크레딧만 다시 보여 준다.
+            FinalEndingSnapshot snapshot = null;
+            if (FinalEndingProgressStore.TryLoadEndingProgress(out FinalEndingState endingState, out FinalEndingSnapshot savedSnapshot) &&
+                endingState == FinalEndingState.CompletedReplayable)
+            {
+                snapshot = savedSnapshot;
+            }
+            if (snapshot == null)
+            {
+                snapshot = FinalEndingProgressStore.CreateFinalSnapshot();
+                FinalEndingProgressStore.SavePendingEndingResume(snapshot);
+            }
             StartCoroutine(LoadFinalEndingAfterDelay(snapshot));
             return;
         }
 
-        StartCoroutine(LoadNextStageAfterDelay());
+        // 다음에 할 판과 진행 위치를 지금 정해 저장한다. 연출이나 전면 광고가 끝나기 전에 앱이 종료돼도 깬 판을 다시 하지 않는다.
+        clearedNextStageIndex = AdvanceProgressAfter(currentStageIndex);
+        SaveStageProgress();
+        nextStageAfterClearRoutine = StartCoroutine(LoadNextStageAfterDelay(currentStageIndex));
+    }
+
+    // 클리어한 판 다음에 할 판(클리어 순간에 정한다). 0이면 정해 둔 값이 없다.
+    private int clearedNextStageIndex;
+    private Coroutine nextStageAfterClearRoutine;
+
+    /// <summary>stageIndex를 깨거나 스킵한 뒤 할 판. 클리어 때 미리 정해 둔 값이 있으면 그것을 쓴다(진행 위치를 두 번 밀지 않게).</summary>
+    private int TakeNextStageIndexAfter(int stageIndex)
+    {
+        int next = clearedNextStageIndex > 0 ? clearedNextStageIndex : AdvanceProgressAfter(stageIndex);
+        clearedNextStageIndex = 0;
+        return next;
     }
 
     private const int ClearStarSourceCount = 10;
@@ -4983,6 +5044,16 @@ public partial class GameManager : MonoBehaviour
                 return;
         }
 
+        // 지연된 변화(CrossBlast 폭발 등)가 끝나면 드래그 중이어도 승리 조건은 다시 본다. 폭발이 마지막 남은 칸을 지워야
+        // 클리어되는 판에서, 이동 직후의 승리 검사는 아직 합이 2라 지나가고 실패 검사는 손을 뗄 때까지 미뤄지기 때문이다.
+        // 승리는 현재 칸 1 + 전체 합 1일 때만 성립하므로 드래그 중에 판정해도 안전하다.
+        if (pendingBoardMutationCount <= 0 && isDragging && !stageCleared && !isGameOverSequencePlaying && !portalTransitioning)
+        {
+            Tile headTile = GetFailureCurrentTile();
+            if (headTile != null && CheckVictoryCondition(headTile))
+                return;
+        }
+
         if (pendingBoardMutationCount <= 0 && (requestFailureCheck || pendingBoardFailureRecheck))
             ScheduleDeferredBoardFailureCheck(pendingBoardFailureClearReferenceTile);
     }
@@ -5293,6 +5364,7 @@ public partial class GameManager : MonoBehaviour
     {
         hiddenTile = null;
         HashSet<string> triggerableHiddenGroups = CollectTriggerableHiddenGroups(snapshot, reachableTiles);
+        HashSet<Tile> potentiallyReachableTiles = null;
         foreach (Tile tile in snapshot.AllTiles)
         {
             if (tile == null || snapshot.GetRemainingCount(tile) <= 0)
@@ -5309,11 +5381,18 @@ public partial class GameManager : MonoBehaviour
                 return false;
 
             string groupID = GetHiddenGroupID(hidden);
-            if (!triggerableHiddenGroups.Contains(groupID))
-            {
-                hiddenTile = tile;
-                return true;
-            }
+            if (triggerableHiddenGroups.Contains(groupID))
+                continue;
+
+            // 잠긴 Hidden은 Igniter 없이도 이웃 CrossBlast 폭발로 0이 될 수 있다(TILE_RULES.md §4 CrossBlast).
+            // 닿을 수 있는 CrossBlast가 옆에 있으면 아직 실패가 아니다. 도달 불가 검사와 같은 보수적 판정을 쓴다.
+            if (potentiallyReachableTiles == null)
+                potentiallyReachableTiles = CollectPotentiallyReachableTiles(snapshot, reachableTiles, triggerableHiddenGroups);
+            if (HasReachableCrossBlastAffecting(tile, snapshot, potentiallyReachableTiles))
+                continue;
+
+            hiddenTile = tile;
+            return true;
         }
 
         return false;
@@ -6189,6 +6268,7 @@ public partial class GameManager : MonoBehaviour
         !isDragging &&
         !stageCleared &&
         !isGameOverSequencePlaying &&
+        !portalTransitioning &&
         pendingBoardMutationCount == 0 &&
         FindUndoTargetIndex() >= 0;
 
@@ -6370,7 +6450,8 @@ public partial class GameManager : MonoBehaviour
     /// </summary>
     public void ResetCurrentStage()
     {
-        if (isGameOverSequencePlaying || portalTransitioning || tiles == null) return;
+        // 클리어된 판은 리셋하지 않는다(리셋 통계가 한 번 더 쌓이고, 다음 판 로드와 겹치면 새 판에 재시도 표시가 붙는다).
+        if (isGameOverSequencePlaying || portalTransitioning || stageCleared || tiles == null) return;
         // 피버·연구소의 즉석 보드 리셋은 하트·스테이지 통계와 무관하다.
         if (!feverActive && !labActive)
         {
@@ -6532,7 +6613,7 @@ public partial class GameManager : MonoBehaviour
 
     private const float StageClearTapToAdvanceAfterSeconds = 0.3f;
 
-    private IEnumerator LoadNextStageAfterDelay()
+    private IEnumerator LoadNextStageAfterDelay(int completedStageIndex)
     {
         // 클리어 연출을 기다리되, 0.3초 뒤부터는 화면을 탭하면 바로 다음 스테이지로 넘어간다.
         float totalDelay = Mathf.Max(0f, nextStageDelay);
@@ -6545,9 +6626,10 @@ public partial class GameManager : MonoBehaviour
                 break;
         }
 
+        // 아래 PrepareForStageTransition이 이 코루틴 자신을 멈추지 않도록 먼저 비운다.
+        nextStageAfterClearRoutine = null;
         PrepareForStageTransition();
 
-        int completedStageIndex = currentStageIndex;
         if (mainUI == null)
             mainUI = FindFirstObjectByType<GameMainUIController>();
 
@@ -6569,6 +6651,9 @@ public partial class GameManager : MonoBehaviour
 
     private void AdvanceAfterStageClear(int completedStageIndex)
     {
+        // 기다리는 사이(전면 광고 등) 다른 경로로 판이 바뀌었으면 또 넘기지 않는다.
+        if (!stageCleared || currentStageIndex != completedStageIndex)
+            return;
         if (ShouldStartFeverAfter(completedStageIndex))
         {
             StartFever(completedStageIndex);
@@ -6612,7 +6697,7 @@ public partial class GameManager : MonoBehaviour
 
     private void StartFever(int completedStageIndex)
     {
-        currentStageIndex = AdvanceProgressAfter(completedStageIndex);
+        currentStageIndex = TakeNextStageIndexAfter(completedStageIndex);
         SaveStageProgress();
         BeginFeverRun(completedStageIndex);
     }
@@ -6712,6 +6797,20 @@ public partial class GameManager : MonoBehaviour
     /// <summary>저장된 무한 연구소 판 번호(1부터).</summary>
     public static int SavedLabStage => Mathf.Max(1, PlayerPrefs.GetInt(LabStageKey, 1));
 
+    // 연구소에서는 다른 저장이 일어나지 않으므로 여기서 바로 디스크에 내린다(강제 종료 시 판 번호를 잃지 않게).
+    private void SaveLabStage()
+    {
+        PlayerPrefs.SetInt(LabStageKey, labStage);
+        PlayerPrefs.Save();
+    }
+
+    /// <summary>저장된 연구소 판 번호를 지운다(데이터 초기화용).</summary>
+    public static void ClearSavedLabStage()
+    {
+        PlayerPrefs.DeleteKey(LabStageKey);
+        PlayerPrefs.Save();
+    }
+
     /// <summary>무한 연구소는 1000판 엔딩을 본 뒤에 열린다. 디버그 빌드에서는 테스트할 수 있게 항상 열려 있다.</summary>
     public static bool IsLabUnlocked
     {
@@ -6808,7 +6907,7 @@ public partial class GameManager : MonoBehaviour
     {
         int clearedStage = labStage;
         labStage++;
-        PlayerPrefs.SetInt(LabStageKey, labStage);
+        SaveLabStage();
         mainUI?.ShowLabBoardResult(clearedStage);
         FirebaseBootstrap.LogEvent("lab_board_clear", new Dictionary<string, object>
         {
@@ -6854,7 +6953,7 @@ public partial class GameManager : MonoBehaviour
             return false;
         FirebaseBootstrap.LogEvent("lab_board_skip", new Dictionary<string, object> { { "lab_stage", labStage } });
         labStage++;
-        PlayerPrefs.SetInt(LabStageKey, labStage);
+        SaveLabStage();
         ResetActiveDragState("lab_skip");
         ClearHintPreview();
         LoadLabBoard(newBoard: true);
@@ -7028,6 +7127,12 @@ public partial class GameManager : MonoBehaviour
 
     private void PrepareForStageTransition()
     {
+        // 클리어 뒤 다음 판을 기다리던 코루틴이 남아 있으면 멈춘다(다른 판으로 옮긴 뒤 한 번 더 넘어가는 것을 막는다).
+        if (nextStageAfterClearRoutine != null)
+        {
+            StopCoroutine(nextStageAfterClearRoutine);
+            nextStageAfterClearRoutine = null;
+        }
         CancelFever();
         CancelLab();
         StopBlackoutQuestionFlip();
@@ -7216,14 +7321,14 @@ public partial class GameManager : MonoBehaviour
         if (IsOnFinalStage)
             return false;
 
-        currentStageIndex = AdvanceProgressAfter(currentStageIndex);
+        currentStageIndex = TakeNextStageIndexAfter(currentStageIndex);
         StageData data = StageManager.LoadStage(currentStageIndex);
         if (data == null)
         {
             // 데이터 누락 시 안전장치. 최종 스테이지 이후로는 위에서 막는다.
+            // 1판으로 돌아가되 진행 위치(frontier)는 지우지 않는다: 판 데이터 하나가 빠졌다고 지도 진행이 사라지면 안 된다.
             Debug.LogError($"[GameManager] Missing stage data for stage {currentStageIndex}. Falling back to stage 1.");
             currentStageIndex = 1;
-            stageFrontier = 1;
             data = StageManager.LoadStage(1);
             if (data == null)
             {
@@ -7240,6 +7345,7 @@ public partial class GameManager : MonoBehaviour
     {
         UpdateVerboseStage6DebugState(data);
         SetupPortalForLoadedStage(data);
+        clearedNextStageIndex = 0;
 
         ResetActiveDragState(boardVersionReason);
         totalStepsCommitted = 0;
@@ -7281,11 +7387,13 @@ public partial class GameManager : MonoBehaviour
     {
         // 앱이 시작 직후(Start에서 진행도를 읽기 전) 일시정지되면 currentStageIndex가 아직 0이다.
         // 이때 저장하면 진행도가 0으로 덮어써져 다음 실행에 없는 스테이지(0)가 열린다.
-        if (!hasLoadedStageProgress || currentStageIndex < 1)
+        if (!hasLoadedStageProgress || currentStageIndex < 1 || progressResetPending)
             return;
+        // 클리어 연출 중에는 방금 깬 판이 아니라 다음에 할 판을 저장한다(BeginStageClear 참고).
+        int stageToSave = clearedNextStageIndex > 0 ? clearedNextStageIndex : currentStageIndex;
         try
         {
-            ES3.Save(SaveKeyStage, currentStageIndex);
+            ES3.Save(SaveKeyStage, stageToSave);
             if (stageFrontier >= 1)
                 ES3.Save(SaveKeyFrontier, stageFrontier);
         }
@@ -7462,13 +7570,31 @@ public partial class GameManager : MonoBehaviour
         return startStageIndex;
     }
 
+    private long pausedAtUnix;
+
     private void OnApplicationPause(bool pause)
     {
         isApplicationPaused = pause;
         if (pause)
+        {
+            // 드래그 도중 앱이 내려가면 손을 떼는 입력이 오지 않을 수 있다. 여기서 손을 뗀 것으로 확정해 둔다.
+            if (isDragging && !stageCleared && !isGameOverSequencePlaying && !portalTransitioning)
+                ReleaseActiveDrag();
             SaveStageProgress();
+            pausedAtUnix = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+        }
         else
+        {
+            // 앱이 내려가 있던 시간은 플레이 시간 통계에서 뺀다.
+            if (pausedAtUnix > 0L)
+            {
+                long awaySeconds = DateTimeOffset.UtcNow.ToUnixTimeSeconds() - pausedAtUnix;
+                pausedAtUnix = 0L;
+                FinalEndingProgressStore.ExcludeAwaySeconds(awaySeconds);
+                AchievementProgressStore.ExcludeAwaySeconds(awaySeconds);
+            }
             ConfigureDeviceMaxFrameRate();
+        }
     }
 
     private void OnApplicationFocus(bool hasFocus)

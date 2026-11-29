@@ -140,6 +140,8 @@ public partial class GameManager
             ContinueDragFromPortalStart(start);
         StartCoroutine(SpillTilesFromStart(start));
         // 화면 이동은 드래그 중이면 손을 뗀 뒤에 한다(손가락 아래 판이 움직여 엉뚱한 칸으로 가지 않게).
+        // 토큰을 바꾸면 돌고 있던 이동이 그만두므로, 이동 중 표시도 여기서 내린다.
+        portalCameraGliding = false;
         StartCoroutine(GlideCameraWhenIdle(cam, camTo, sizeTo, ++portalGlideToken));
         SchedulePostStageStartedFailureCheck();
     }
@@ -171,7 +173,7 @@ public partial class GameManager
             yield break;
         if ((cam.transform.position - camTo).sqrMagnitude < 0.0001f && Mathf.Abs(cam.orthographicSize - sizeTo) < 0.001f)
             yield break;
-        yield return GlideCamera(cam, cam.transform.position, cam.orthographicSize, camTo, sizeTo, PortalCameraGlideSeconds, 0f);
+        yield return GlideCamera(cam, cam.transform.position, cam.orthographicSize, camTo, sizeTo, PortalCameraGlideSeconds, 0f, token);
     }
 
     /// <summary>
@@ -332,17 +334,25 @@ public partial class GameManager
             SetSpriteAlpha(sr, to);
     }
 
-    /// <summary>카메라를 부드럽게 옮긴다(흔들림 연출의 오프셋은 매 프레임 지우고 잡는다).</summary>
-    private IEnumerator GlideCamera(Camera cam, Vector3 fromPos, float fromSize, Vector3 toPos, float toSize, float duration, float delay)
+    /// <summary>
+    /// 카메라를 부드럽게 옮긴다(흔들림 연출의 오프셋은 매 프레임 지우고 잡는다).
+    /// 도중에 다른 판이 올라오거나 새 이동이 시작되면(token이 바뀌면) 그만둔다. 계속 돌면 새 판에 맞춘 카메라를 옛 판 기준으로 덮어쓴다.
+    /// </summary>
+    private IEnumerator GlideCamera(Camera cam, Vector3 fromPos, float fromSize, Vector3 toPos, float toSize, float duration, float delay, int token)
     {
         if (cam == null)
             yield break;
         if (delay > 0f)
             yield return new WaitForSecondsRealtime(delay);
+        if (token != portalGlideToken)
+            yield break;
         portalCameraGliding = true;
         float elapsed = 0f;
         while (elapsed < duration)
         {
+            // 토큰을 바꾼 쪽이 portalCameraGliding을 정리하므로 여기서는 손대지 않는다.
+            if (token != portalGlideToken)
+                yield break;
             float t = Mathf.Clamp01(elapsed / duration);
             float eased = t * t * (3f - 2f * t);
             gameplayFeedback?.RestoreCameraPose();
@@ -351,6 +361,8 @@ public partial class GameManager
             yield return null;
             elapsed += Time.unscaledDeltaTime;
         }
+        if (token != portalGlideToken)
+            yield break;
         gameplayFeedback?.RestoreCameraPose();
         cam.transform.position = toPos;
         cam.orthographicSize = toSize;
@@ -388,6 +400,7 @@ public partial class GameManager
         if (portalPhase != 2 || portalStageData == null)
             return;
         portalGlideToken++;
+        portalCameraGliding = false;
         Camera cam = mainCamera != null ? mainCamera : Camera.main;
         gameplayFeedback?.RestoreCameraPose();
         Vector3 camFrom = cam != null ? cam.transform.position : Vector3.zero;
@@ -402,7 +415,7 @@ public partial class GameManager
             float sizeTo = cam.orthographicSize;
             cam.transform.position = camFrom;
             cam.orthographicSize = sizeFrom;
-            StartCoroutine(GlideCamera(cam, camFrom, sizeFrom, camTo, sizeTo, 0.4f, 0f));
+            StartCoroutine(GlideCamera(cam, camFrom, sizeFrom, camTo, sizeTo, 0.4f, 0f, portalGlideToken));
         }
     }
 

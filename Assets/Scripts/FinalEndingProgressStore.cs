@@ -159,6 +159,23 @@ public static class FinalEndingProgressStore
         DeleteKey(SaveKeyJourneyStatsJson);
     }
 
+    /// <summary>
+    /// 앱이 내려가 있던 시간(초)을 지금 하는 판의 경과에서 뺀다(시작 시각을 그만큼 뒤로 민다).
+    /// 빼지 않으면 백그라운드에 둔 시간이 총 플레이 시간과 "가장 오래 걸린 판"에 그대로 쌓인다.
+    /// </summary>
+    public static void ExcludeAwaySeconds(long seconds)
+    {
+        if (seconds <= 0L)
+            return;
+
+        JourneyStatsData stats = LoadJourneyStats();
+        if (stats.currentStageStartUnix <= 0L)
+            return;
+
+        stats.currentStageStartUnix += seconds;
+        SaveJourneyStats(stats);
+    }
+
     public static void RecordStageStarted(int stageIndex)
     {
         if (stageIndex <= 0)

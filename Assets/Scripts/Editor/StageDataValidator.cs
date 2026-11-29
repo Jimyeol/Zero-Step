@@ -222,8 +222,9 @@ public sealed class StageDataValidator : IPreprocessBuildWithReport
                     {
                         if (cells.TryGetValue(pos + dir, out CellData nb) && (nb.type == "FixedKnot" || nb.type == "Igniter" || nb.type == "Hidden"))
                             r.Warnings.Add(p + $"Charge ({c.x},{c.y}) 옆에 {nb.type} — 충전되지 않는 타일");
+                        // Charge끼리 붙으면 숫자가 줄지 않는 순환이 생겨 판이 끝나지 않을 수 있다(파이썬 검증기도 오류로 본다).
                         if (cells.TryGetValue(pos + dir, out CellData nc) && nc.type == "Charge")
-                            r.Warnings.Add(p + $"Charge ({c.x},{c.y}) 옆에 다른 Charge — 서로 숫자를 계속 늘릴 수 있어 권장하지 않음");
+                            r.Errors.Add(p + $"Charge ({c.x},{c.y}) 옆에 다른 Charge — 서로 숫자를 계속 늘려 판이 끝나지 않을 수 있음");
                     }
                     break;
             }
