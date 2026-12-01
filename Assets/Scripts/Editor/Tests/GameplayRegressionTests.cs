@@ -403,6 +403,321 @@ public class GameplayRegressionTests
         Assert.IsEmpty(failures, string.Join("\n", failures));
     }
 
+    [Serializable]
+    private class HintCase
+    {
+        public string name;
+        public int stage;
+        public string board;
+        public string strokes;
+        public bool solvable;
+        public bool releaseRequired;
+        public bool mustFinish;
+    }
+
+    [Serializable]
+    private class HintCaseFile
+    {
+        public HintCase[] cases;
+    }
+
+    /// <summary>
+    /// 게임 안의 힌트 탐색을 기준 솔버(Tools/StagePipeline/zs.py)와 대조한다.
+    /// 사례 파일(Tools/StagePipeline/hint_cases.py로 만든다)의 각 상태를 실제 엔진에서 재현한 뒤:
+    ///  - 풀 수 있는 상태면 힌트가 나와야 하고, 힌트를 끝까지 따라가면(힌트 끝마다 손을 뗀다) 클리어돼야 한다.
+    ///  - 풀 수 없는 상태면 "힌트 없음"이어야 한다(시간 초과가 아니라).
+    ///  - 손을 떼야만 풀리는 상태(TwinLink)에서는 힌트가 손을 떼라고 알려야 한다.
+    ///  ZEROSTEP_HINT_CASES : 사례 파일 경로. 없으면 Tools/StagePipeline/hint_cases.json을 찾고, 그것도 없으면 건너뛴다.
+    /// </summary>
+    [UnityTest, Timeout(3600000)]
+    public IEnumerator HintSolverMatchesReferenceSolver()
+    {
+        string casesPath = Environment.GetEnvironmentVariable("ZEROSTEP_HINT_CASES");
+        if (string.IsNullOrEmpty(casesPath))
+            casesPath = Path.Combine(Application.dataPath, "..", "Tools", "StagePipeline", "hint_cases.json");
+        if (!File.Exists(casesPath))
+            Assert.Ignore($"hint cases file not found: {casesPath}");
+
+        if (!EditorApplication.isPlaying)
+        {
+            EditorSceneManager.OpenScene(ScenePath);
+            yield return new EnterPlayMode();
+        }
+        // 플레이 모드에 들어가며 도메인이 다시 올라오므로 경로는 다시 읽는다.
+        casesPath = Environment.GetEnvironmentVariable("ZEROSTEP_HINT_CASES");
+        if (string.IsNullOrEmpty(casesPath))
+            casesPath = Path.Combine(Application.dataPath, "..", "Tools", "StagePipeline", "hint_cases.json");
+        HintCaseFile file = JsonUtility.FromJson<HintCaseFile>(File.ReadAllText(casesPath));
+        Assert.IsTrue(file != null && file.cases != null && file.cases.Length > 0, "no hint cases");
+
+        var session = new Session();
+        yield return FindGame(session);
+        GameManager gm = session.gm;
+        GameMainUIController ui = session.ui;
+        Assert.IsNotNull(gm);
+
+        var failures = new List<string>();
+        int checkedCases = 0, skipped = 0, timeouts = 0, liftRequiredCases = 0, liftCueCases = 0;
+        foreach (HintCase hintCase in file.cases)
+        {
+            // 1) 상태 재현
+            if (!string.IsNullOrEmpty(hintCase.board))
+            {
+                float wait = Time.realtimeSinceStartup;
+                while (gm.AutomationGameOverPlaying && Time.realtimeSinceStartup - wait < 10f)
+                    yield return null;
+                if (!gm.AutomationLoadBoard(JsonUtility.FromJson<StageData>(hintCase.board)))
+                {
+                    failures.Add($"{hintCase.name}: could not load the board");
+                    continue;
+                }
+                // 스테이지를 새로 올릴 때와 달리 하트가 채워지지 않으므로 직접 채운다(실패가 이어지면 하트 대기에 걸린다).
+                if (ui != null)
+                    ui.ResetHeartsForNewStage();
+                yield return WaitRealtime(0.8f);
+                yield return WaitQuiet(gm);
+            }
+            else
+            {
+                yield return LoadStage(gm, ui, hintCase.stage);
+            }
+
+            bool reached = true;
+            if (!string.IsNullOrEmpty(hintCase.strokes))
+            {
+                foreach (string stroke in hintCase.strokes.Split('|'))
+                {
+                    if (!gm.AutomationBeginDrag())
+                    {
+                        failures.Add($"{hintCase.name}: setup: drag refused at {gm.AutomationCurrentCell}");
+                        reached = false;
+                        break;
+                    }
+                    foreach (Vector2Int cell in ParseCells(stroke))
+                    {
+                        if (!gm.AutomationStep(cell.x, cell.y))
+                        {
+                            failures.Add($"{hintCase.name}: setup: step to {cell} refused (the reference solver allows it)");
+                            reached = false;
+                            break;
+                        }
+                        yield return WaitQuiet(gm);
+                    }
+                    if (!reached)
+                        break;
+                    gm.AutomationEndDrag();
+                    yield return WaitQuiet(gm);
+                    if (gm.AutomationStageCleared)
+                    {
+                        failures.Add($"{hintCase.name}: setup: cleared while replaying the position");
+                        reached = false;
+                        break;
+                    }
+                    // 실패 판정기가 먼저 실패로 판정하는 상태는 판이 리셋되므로 힌트를 볼 수 없다. 풀 수 있는 상태라면 그 자체가 오류다.
+                    if (gm.AutomationGameOverPlaying)
+                    {
+                        if (hintCase.solvable)
+                            failures.Add($"{hintCase.name}: game over on a position the reference solver can clear");
+                        else
+                            skipped++;
+                        reached = false;
+                        break;
+                    }
+                }
+            }
+            if (!reached)
+            {
+                if (gm.AutomationIsDragging)
+                    gm.AutomationEndDrag();
+                continue;
+            }
+
+            // 2) 힌트 탐색 결과 대조
+            checkedCases++;
+            bool found = gm.AutomationHintAvailableNow();
+            string status = gm.AutomationHintSolverStatus ?? "";
+            if (!found && (status == "time_limit" || status == "node_limit"))
+            {
+                timeouts++;
+                if (hintCase.mustFinish)
+                    failures.Add($"{hintCase.name}: hint search ran out of budget ({status}) on a position that is easy for the reference solver");
+                continue;
+            }
+            if (found != hintCase.solvable)
+            {
+                failures.Add($"{hintCase.name}: hint found={found} but the reference solver says solvable={hintCase.solvable} (status {status})");
+                continue;
+            }
+            if (!found)
+                continue;
+
+            // 3) 힌트를 끝까지 따라가면 클리어돼야 한다. 힌트 끝마다 손을 뗀다.
+            bool sawLiftCue = false;
+            bool finished = false;
+            for (int round = 0; round < 80 && !finished; round++)
+            {
+                sawLiftCue |= gm.AutomationHintEndsWithRelease;
+                List<Vector2Int> path = gm.AutomationHintPath();
+                if (path.Count < 2 || !gm.AutomationBeginDrag())
+                {
+                    failures.Add($"{hintCase.name}: round {round}: could not start following the hint");
+                    break;
+                }
+                bool stepsOk = true;
+                bool enteredPortal = false;
+                for (int i = 1; i < path.Count && !gm.AutomationStageCleared; i++)
+                {
+                    // 클리어나 포탈 진입 순간에는 드래그가 끝나 이동이 거부된 것처럼 보이므로 상태로 먼저 판단한다.
+                    bool stepped = gm.AutomationStep(path[i].x, path[i].y);
+                    if (gm.AutomationPortalTransitioning || gm.AutomationPortalPhase == 2)
+                    {
+                        enteredPortal = true;
+                        break;
+                    }
+                    if (!stepped && !gm.AutomationStageCleared)
+                    {
+                        failures.Add($"{hintCase.name}: round {round}: hint step to {path[i]} refused by the game");
+                        stepsOk = false;
+                        break;
+                    }
+                    yield return WaitQuiet(gm);
+                }
+                if (!stepsOk)
+                {
+                    gm.AutomationEndDrag();
+                    break;
+                }
+                // 포탈 판의 사례는 1페이즈(포탈에 들어가기)까지만 기준 솔버와 대조한다.
+                if (enteredPortal)
+                {
+                    float portalWait = Time.realtimeSinceStartup;
+                    while (gm.AutomationPortalTransitioning && Time.realtimeSinceStartup - portalWait < 4f)
+                        yield return null;
+                    finished = true;
+                    break;
+                }
+                if (!gm.AutomationStageCleared)
+                    gm.AutomationEndDrag();
+                yield return WaitQuiet(gm);
+                if (gm.AutomationStageCleared)
+                {
+                    finished = true;
+                    break;
+                }
+                if (gm.AutomationGameOverPlaying)
+                {
+                    failures.Add($"{hintCase.name}: round {round}: following the hint ended in game over");
+                    break;
+                }
+                if (!gm.AutomationHintAvailableNow())
+                {
+                    failures.Add($"{hintCase.name}: round {round}: no hint after following the previous one (status {gm.AutomationHintSolverStatus})");
+                    break;
+                }
+            }
+            // 손을 떼야만 풀리는 상태: 이 테스트는 힌트 끝마다 손을 떼므로, 필요한 손 떼기가 힌트 끝과 겹치면 따로 안내가 없어도 풀린다.
+            // 그래서 사례마다 안내를 요구하지는 않고, 전체에서 안내가 한 번은 나왔는지만 본다.
+            if (hintCase.releaseRequired)
+            {
+                liftRequiredCases++;
+                if (sawLiftCue)
+                    liftCueCases++;
+            }
+            yield return WaitRealtime(finished ? 1.2f : 0.2f);
+        }
+
+        if (liftRequiredCases > 0 && liftCueCases == 0)
+            failures.Add($"no hint ever asked to lift the finger in {liftRequiredCases} positions that need a lift");
+        Debug.Log($"[HintCases] cases={file.cases.Length} checked={checkedCases} skippedByFailureCheck={skipped} timeouts={timeouts} liftRequired={liftRequiredCases} liftCue={liftCueCases} failures={failures.Count}");
+        yield return new ExitPlayMode();
+        Assert.IsEmpty(failures, string.Join("\n", failures));
+    }
+
+    /// <summary>
+    /// 힌트를 따라가다 중간에 손을 뗐을 때: 손을 떼도 결과가 같은 자리면 남은 힌트가 그대로 있고,
+    /// 손을 떼면 못 풀게 되는 자리(TwinLink 칸, 직전 칸이 숫자가 남은 짝)면 틀린 힌트가 화면에 남지 않아야 한다.
+    /// 아래 보드는 해답이 하나뿐이고, 그 해답은 (1,1)→(1,2)를 손을 떼지 않고 지나가야 한다.
+    /// </summary>
+    [UnityTest, Timeout(600000)]
+    public IEnumerator HintPreviewIsDroppedWhenALiftBreaksIt()
+    {
+        const string board = "{\"stageID\":0,\"width\":3,\"height\":3,\"startPoint\":{\"x\":0,\"y\":1},\"cells\":[" +
+            "{\"x\":1,\"y\":0,\"count\":2,\"type\":\"Normal\"},{\"x\":2,\"y\":0,\"count\":2,\"type\":\"Normal\"}," +
+            "{\"x\":0,\"y\":1,\"count\":2,\"type\":\"Normal\"},{\"x\":1,\"y\":1,\"count\":3,\"type\":\"TwinLink\",\"linkID\":101}," +
+            "{\"x\":1,\"y\":2,\"count\":2,\"type\":\"TwinLink\",\"linkID\":101},{\"x\":2,\"y\":2,\"count\":1,\"type\":\"Normal\"}]}";
+
+        if (!EditorApplication.isPlaying)
+        {
+            EditorSceneManager.OpenScene(ScenePath);
+            yield return new EnterPlayMode();
+        }
+        var session = new Session();
+        yield return FindGame(session);
+        GameManager gm = session.gm;
+        GameMainUIController ui = session.ui;
+        Assert.IsNotNull(gm);
+        var failures = new List<string>();
+
+        // 1) 손을 떼도 결과가 같은 자리: 남은 힌트는 그대로 있어야 한다.
+        yield return LoadStage(gm, ui, 33);
+        if (!gm.ShowHintPreview())
+            failures.Add("stage 33: no hint");
+        List<Vector2Int> path = gm.AutomationHintPath();
+        if (path.Count >= 3)
+        {
+            gm.AutomationBeginDrag();
+            gm.AutomationStep(path[1].x, path[1].y);
+            yield return WaitQuiet(gm);
+            gm.AutomationEndDrag();
+            yield return WaitQuiet(gm);
+            if (!gm.AutomationHintPreviewVisible)
+                failures.Add("stage 33: the hint disappeared after a harmless lift");
+        }
+        else
+        {
+            failures.Add($"stage 33: test setup: hint has only {path.Count} tiles");
+        }
+
+        // 2) 손을 떼면 못 풀게 되는 자리: 틀린 힌트가 남으면 안 된다.
+        float wait = Time.realtimeSinceStartup;
+        while (gm.AutomationGameOverPlaying && Time.realtimeSinceStartup - wait < 10f)
+            yield return null;
+        Assert.IsTrue(gm.AutomationLoadBoard(JsonUtility.FromJson<StageData>(board)), "could not load the test board");
+        if (ui != null)
+            ui.ResetHeartsForNewStage();
+        yield return WaitRealtime(0.8f);
+        yield return WaitQuiet(gm);
+        if (!gm.ShowHintPreview())
+            failures.Add("test board: no hint at the start");
+        path = gm.AutomationHintPath();
+        bool passesThroughPair = path.Count >= 4 && path[1] == new Vector2Int(1, 1) && path[2] == new Vector2Int(1, 2);
+        if (!passesThroughPair)
+        {
+            failures.Add($"test board: test setup: the hint does not walk (1,1)->(1,2) and beyond ({path.Count} tiles)");
+        }
+        else
+        {
+            gm.AutomationBeginDrag();
+            gm.AutomationStep(1, 1);
+            yield return WaitQuiet(gm);
+            gm.AutomationStep(1, 2);
+            yield return WaitQuiet(gm);
+            if (!gm.AutomationHintPreviewVisible)
+                failures.Add("test board: the hint disappeared while it was being followed");
+            gm.AutomationEndDrag();
+            yield return WaitQuiet(gm);
+            if (gm.AutomationGameOverPlaying)
+                failures.Add("test board: test setup: the lift ended in game over, so the hint check is inconclusive");
+            else if (gm.AutomationHintPreviewVisible)
+                failures.Add("test board: a hint is still shown after a lift that makes it wrong");
+            if (!gm.AutomationGameOverPlaying && gm.AutomationHintAvailableNow())
+                failures.Add("test board: test setup: the position should be unsolvable after the lift");
+        }
+
+        yield return new ExitPlayMode();
+        Assert.IsEmpty(failures, string.Join("\n", failures));
+    }
+
     private sealed class Session
     {
         public GameManager gm;

@@ -314,6 +314,13 @@ public partial class GameManager : MonoBehaviour
     private bool cachedHintUnavailable;
     private readonly List<Tile> cachedHintPath = new List<Tile>(HintPreviewMaxPathTiles);
     private readonly List<Tile> cachedHintSolutionPath = new List<Tile>(64);
+    // cachedHintSolutionPath와 같은 길이. [i] = i번째 칸으로 들어가기 전에 손을 떼야 하는지(TwinLink 판에서만 생긴다).
+    private readonly List<bool> cachedHintSolutionReleases = new List<bool>(64);
+    // 표시하는 힌트의 끝에서 손을 떼야만 해답이 이어지는지.
+    private bool cachedHintEndsWithRelease;
+    // 화면에 표시 중인 힌트가 속한 전체 해답(따라가다 손을 뗐을 때 남은 힌트가 아직 맞는지 확인하는 데 쓴다).
+    private readonly List<Tile> activeHintSolutionPath = new List<Tile>(64);
+    private readonly List<bool> activeHintSolutionReleases = new List<bool>(64);
     private string cachedHintSolverStatus = "";
     private LineRenderer[] hintPreviewLines;
     private LineRenderer hintPreviewFlowLine;
@@ -1690,6 +1697,8 @@ public partial class GameManager : MonoBehaviour
         gameplayFeedback?.ReleasePath();
         ClearMoveRuleSnackbarState();
         bool movedThisStroke = isDragging && currentPath.Count > 1;
+        Tile releasedTile = movedThisStroke ? currentPath[currentPath.Count - 1] : null;
+        Tile previousTile = movedThisStroke ? currentPath[currentPath.Count - 2] : null;
         isDragging = false;
         ResetTrail();
         CommitPathAndSetCurrentPosition();
@@ -1700,6 +1709,8 @@ public partial class GameManager : MonoBehaviour
         { /* 실패 판정이면 GameOver 연출은 CheckAndHandleBoardFailure 내부에서 시작 */ }
         else
             CheckLabOneStrokeLifted(movedThisStroke);
+        if (!stageCleared && !isGameOverSequencePlaying)
+            RefreshHintPreviewAfterRelease(releasedTile, previousTile);
     }
 
     private Vector2 GetPointerScreenPosition()
@@ -2251,6 +2262,8 @@ public partial class GameManager : MonoBehaviour
         cachedHintUnavailable = false;
         cachedHintPath.Clear();
         cachedHintSolutionPath.Clear();
+        cachedHintSolutionReleases.Clear();
+        cachedHintEndsWithRelease = false;
         cachedHintSolverStatus = "";
     }
 
@@ -2386,10 +2399,63 @@ public partial class GameManager : MonoBehaviour
         }
 
         RenderHintPreview(path);
+        ShowHintLiftCueIfNeeded();
         LogHintPreviewPlan(path);
         TrackHintEvent("hint_use", path.Count - 1);
         stageHintUsed = true;
         return true;
+    }
+
+    /// <summary>표시한 힌트의 끝에서 손을 떼야만 해답이 이어질 때(TwinLink 판) 그 사실을 알려 준다.</summary>
+    private void ShowHintLiftCueIfNeeded()
+    {
+        if (cachedHintEndsWithRelease)
+            ShowHintSnackbar("snackbar_hint_lift_at_end");
+    }
+
+    /// <summary>
+    /// 힌트를 따라가다 중간에 손을 뗐을 때 부른다. 손을 떼면 결과가 달라지는 자리(TwinLink 칸이고 직전 칸이 숫자가 남은 짝)였다면
+    /// 남은 힌트가 지금 보드에서도 해답으로 이어지는지 다시 확인하고, 아니면 새로 계산해 바꿔 보여 준다(이미 쓴 힌트라 추가 비용은 없다).
+    /// </summary>
+    private void RefreshHintPreviewAfterRelease(Tile releasedTile, Tile previousTile)
+    {
+        if (activeHintPreviewLineCount <= 0 || activeHintPreviewTiles.Count == 0 || releasedTile == null || previousTile == null)
+            return;
+        int followIndex = hintPreviewFollowIndex;
+        if (followIndex <= 0 || followIndex >= activeHintPreviewTiles.Count - 1 || activeHintPreviewTiles[followIndex] != releasedTile)
+            return;
+
+        var twinLink = releasedTile.GetComponent<TwinLinkTile>();
+        var previousTwinLink = previousTile.GetComponent<TwinLinkTile>();
+        if (twinLink == null || previousTwinLink == null || previousTile.CurrentNumber <= 0 || twinLink.Partners == null)
+            return;
+        bool previousIsPartner = false;
+        foreach (TwinLinkTile partner in twinLink.Partners)
+        {
+            if (partner == previousTwinLink)
+            {
+                previousIsPartner = true;
+                break;
+            }
+        }
+        if (!previousIsPartner)
+            return;
+
+        // 지연된 변화(폭발 등)가 아직 적용 중이면 보드가 확정되지 않았으므로 확인할 수 없다. 맞지 않을 수 있는 힌트는 지운다.
+        bool boardSettled = pendingBoardMutationCount <= 0;
+        if (boardSettled && activeHintSolutionPath.Count > followIndex + 1)
+        {
+            var state = new HintSearchState(this, releasedTile, null, GetTotalPathCount() + 1);
+            if (IsHintCommitSafeEndpoint(state, activeHintSolutionPath, activeHintSolutionReleases, followIndex))
+                return;
+        }
+
+        ClearHintPreview();
+        if (boardSettled && TryGetHintPreviewPath(out List<Tile> path, useQuickBudget: true))
+        {
+            RenderHintPreview(path);
+            ShowHintLiftCueIfNeeded();
+        }
     }
 
     public void CancelHintPreview()
@@ -2498,6 +2564,8 @@ public partial class GameManager : MonoBehaviour
 
         cachedHintPath.Clear();
         cachedHintSolutionPath.Clear();
+        cachedHintSolutionReleases.Clear();
+        cachedHintEndsWithRelease = false;
         cachedHintUnavailable = false;
         cachedHintSolverStatus = "";
         cachedHintBoardVersion = boardVersion;
@@ -2570,10 +2638,15 @@ public partial class GameManager : MonoBehaviour
         if (!IsHintSolvedState(sim))
             return false;
 
+        // 저장된 정답은 손을 떼지 않는 한 획 해답이다.
         cachedHintSolutionPath.AddRange(path);
-        if (!TryBuildCommitSafeHintPreviewPath(path, initialState, targetMoveCount, cachedHintPath))
+        for (int i = 0; i < path.Count; i++)
+            cachedHintSolutionReleases.Add(false);
+        if (!TryBuildCommitSafeHintPreviewPath(path, cachedHintSolutionReleases, initialState, targetMoveCount, cachedHintPath, out cachedHintEndsWithRelease))
         {
             cachedHintSolutionPath.Clear();
+            cachedHintSolutionReleases.Clear();
+            cachedHintEndsWithRelease = false;
             cachedHintPath.Clear();
             return false;
         }
@@ -2597,7 +2670,8 @@ public partial class GameManager : MonoBehaviour
         }
 
         cachedHintSolutionPath.AddRange(solutionPath);
-        if (!TryBuildCommitSafeHintPreviewPath(solutionPath, initialState, request.TargetMoveCount, cachedHintPath))
+        cachedHintSolutionReleases.AddRange(request.SolutionReleases);
+        if (!TryBuildCommitSafeHintPreviewPath(solutionPath, cachedHintSolutionReleases, initialState, request.TargetMoveCount, cachedHintPath, out cachedHintEndsWithRelease))
         {
             cachedHintSolverStatus = "commit_safe_preview_not_found";
             cachedHintUnavailable = true;
@@ -2635,6 +2709,8 @@ public partial class GameManager : MonoBehaviour
         private readonly GameManager owner;
         private readonly List<Frame> frames = new List<Frame>(64);
         private readonly List<Tile> workingPath;
+        // workingPath와 같은 길이. [i] = workingPath[i]로 들어가기 전에 손을 뗐는지.
+        private readonly List<bool> workingReleases;
         private readonly HashSet<string> failedCache = new HashSet<string>();
         private readonly System.Diagnostics.Stopwatch sliceWatch = new System.Diagnostics.Stopwatch();
         private bool started;
@@ -2643,6 +2719,7 @@ public partial class GameManager : MonoBehaviour
         public int TargetMoveCount { get; }
         public HintSolverBudget Budget { get; }
         public List<Tile> SolutionPath { get; }
+        public List<bool> SolutionReleases { get; }
         public bool Finished { get; private set; }
         public bool Solved { get; private set; }
         public int FailedCacheCount => failedCache.Count;
@@ -2654,7 +2731,9 @@ public partial class GameManager : MonoBehaviour
             TargetMoveCount = targetMoveCount;
             Budget = budget;
             workingPath = new List<Tile>(Mathf.Max(HintPreviewMaxPathTiles, initialState.TotalRemainingCount + 1)) { startTile };
+            workingReleases = new List<bool>(workingPath.Capacity) { false };
             SolutionPath = new List<Tile>(workingPath.Capacity);
+            SolutionReleases = new List<bool>(workingPath.Capacity);
         }
 
         public void RunToCompletion()
@@ -2695,12 +2774,18 @@ public partial class GameManager : MonoBehaviour
                             failedCache.Add(top.Key);
                         frames.RemoveAt(frames.Count - 1);
                         if (frames.Count > 0)
+                        {
                             workingPath.RemoveAt(workingPath.Count - 1);
+                            workingReleases.RemoveAt(workingReleases.Count - 1);
+                        }
                         continue;
                     }
 
-                    Tile candidate = top.Candidates[top.NextIndex++].Tile;
+                    HintMoveCandidate move = top.Candidates[top.NextIndex++];
+                    Tile candidate = move.Tile;
                     HintSearchState nextState = new HintSearchState(top.State);
+                    if (move.Release)
+                        nextState.Previous = null;
                     if (!owner.TryApplyHintStep(nextState, candidate, null, out _))
                         continue;
                     if (nextState.HasMissedFixedKnot(nextState.NextStepNumber - 1))
@@ -2709,10 +2794,12 @@ public partial class GameManager : MonoBehaviour
                         continue;
 
                     workingPath.Add(candidate);
+                    workingReleases.Add(move.Release);
                     PushResult result = Push(nextState);
                     if (result == PushResult.Rejected)
                     {
                         workingPath.RemoveAt(workingPath.Count - 1);
+                        workingReleases.RemoveAt(workingReleases.Count - 1);
                         continue;
                     }
                     if (HandlePush(result))
@@ -2749,10 +2836,16 @@ public partial class GameManager : MonoBehaviour
             {
                 SolutionPath.Clear();
                 SolutionPath.AddRange(workingPath);
+                SolutionReleases.Clear();
+                SolutionReleases.AddRange(workingReleases);
                 return PushResult.Solved;
             }
 
             if (state.TotalRemainingCount > 0 && state.GetRemainingCount(state.Current) <= 0)
+                return PushResult.Rejected;
+
+            // 확실히 못 푸는 상태는 더 들어가지 않는다. 없으면 큰 판에서 이미 죽은 가지를 끝까지 뒤지다 시간 한도에 걸린다.
+            if (state.IsProvablyDead())
                 return PushResult.Rejected;
 
             string key = state.BuildCacheKey();
@@ -2763,7 +2856,7 @@ public partial class GameManager : MonoBehaviour
             {
                 State = state,
                 Key = key,
-                Candidates = owner.CollectSortedHintCandidates(state),
+                Candidates = owner.CollectHintSearchMoves(state),
                 NextIndex = 0
             });
             return PushResult.Pushed;
@@ -2778,8 +2871,18 @@ public partial class GameManager : MonoBehaviour
         }
     }
 
-    private bool TryBuildCommitSafeHintPreviewPath(List<Tile> solutionPath, HintSearchState initialState, int targetMoveCount, List<Tile> previewPath)
+    private static bool IsHintReleaseBefore(List<bool> solutionReleases, int moveIndex)
     {
+        return solutionReleases != null && moveIndex < solutionReleases.Count && solutionReleases[moveIndex];
+    }
+
+    /// <summary>
+    /// 해답의 앞부분에서 화면에 보여 줄 구간을 고른다. 끝 칸은 거기서 손을 떼도 해답이 이어지는 자리여야 한다.
+    /// 해답이 도중에 손을 떼라고 하면 힌트는 그 칸에서 끝낸다(한 번의 드래그로 따라갈 수 있는 것은 거기까지다).
+    /// </summary>
+    private bool TryBuildCommitSafeHintPreviewPath(List<Tile> solutionPath, List<bool> solutionReleases, HintSearchState initialState, int targetMoveCount, List<Tile> previewPath, out bool endsWithRequiredRelease)
+    {
+        endsWithRequiredRelease = false;
         previewPath?.Clear();
         if (solutionPath == null || solutionPath.Count <= 1 || initialState == null || previewPath == null)
             return false;
@@ -2790,6 +2893,18 @@ public partial class GameManager : MonoBehaviour
 
         for (int i = 1; i < solutionPath.Count; i++)
         {
+            if (IsHintReleaseBefore(solutionReleases, i))
+            {
+                if (i > 1)
+                {
+                    selectedIndex = i - 1;
+                    endsWithRequiredRelease = true;
+                    break;
+                }
+                // 첫 이동 전의 손 떼기는 이미 뗀 상태에서 시작하는 것과 같다.
+                endpointState.Previous = null;
+            }
+
             if (!TryApplyHintStep(endpointState, solutionPath[i], null, out _))
                 return false;
 
@@ -2799,7 +2914,7 @@ public partial class GameManager : MonoBehaviour
             if (i < firstCheckIndex)
                 continue;
 
-            if (IsHintCommitSafeEndpoint(endpointState, solutionPath, i))
+            if (IsHintCommitSafeEndpoint(endpointState, solutionPath, solutionReleases, i))
             {
                 selectedIndex = i;
                 break;
@@ -2815,7 +2930,10 @@ public partial class GameManager : MonoBehaviour
         return previewPath.Count > 1;
     }
 
-    private bool IsHintCommitSafeEndpoint(HintSearchState endpointState, List<Tile> solutionPath, int endpointIndex)
+    /// <summary>
+    /// endpointIndex 칸에서 손을 뗀 뒤 해답의 나머지를 그대로 따라가도(해답이 정한 손 떼기 포함) 풀리는지.
+    /// </summary>
+    private bool IsHintCommitSafeEndpoint(HintSearchState endpointState, List<Tile> solutionPath, List<bool> solutionReleases, int endpointIndex)
     {
         if (endpointState == null)
             return false;
@@ -2837,6 +2955,8 @@ public partial class GameManager : MonoBehaviour
         for (int i = endpointIndex + 1; i < solutionPath.Count; i++)
         {
             Tile nextTile = solutionPath[i];
+            if (IsHintReleaseBefore(solutionReleases, i))
+                resumeState.Previous = null;
             if (!CanLegallyMoveForHint(resumeState, nextTile))
                 return false;
             if (!TryApplyHintStep(resumeState, nextTile, null, out _))
@@ -2917,7 +3037,11 @@ public partial class GameManager : MonoBehaviour
         var solutionState = new HintSearchState(this, currentStartTile, previousTile, nextStepNumber);
         int beforeRemaining = solutionState.TotalRemainingCount;
         for (int i = 1; i < cachedHintSolutionPath.Count; i++)
+        {
+            if (IsHintReleaseBefore(cachedHintSolutionReleases, i))
+                solutionState.Previous = null;
             ApplyHintStep(solutionState, cachedHintSolutionPath[i]);
+        }
 
         return $"[힌트 전체 해답] moves={cachedHintSolutionPath.Count - 1} remaining {beforeRemaining}->{solutionState.TotalRemainingCount} status={cachedHintSolverStatus} finish={DescribeHintSolvedState(solutionState)} path={FormatHintPath(cachedHintSolutionPath)}";
     }
@@ -2985,6 +3109,28 @@ public partial class GameManager : MonoBehaviour
 
         candidates.Sort((a, b) => b.Score.CompareTo(a.Score));
         return candidates;
+    }
+
+    /// <summary>
+    /// 탐색용 이동 목록. 손을 떼면 결과가 달라지는 상태에서는 같은 칸으로 가는 이동을 "이어서"와 "손을 떼고" 두 가지로 넣는다
+    /// (이어서 가는 쪽을 먼저 본다). 손을 떼야만 풀리는 상태를 "해답 없음"으로 판정하지 않기 위해서다.
+    /// </summary>
+    private List<HintMoveCandidate> CollectHintSearchMoves(HintSearchState state)
+    {
+        List<HintMoveCandidate> candidates = CollectSortedHintCandidates(state);
+        if (candidates.Count == 0 || !state.ReleaseChangesNextMove())
+            return candidates;
+
+        var moves = new List<HintMoveCandidate>(candidates.Count * 2);
+        for (int i = 0; i < candidates.Count; i++)
+        {
+            HintMoveCandidate candidate = candidates[i];
+            moves.Add(candidate);
+            // 직전 칸으로 되돌아가는 이동은 손을 떼도 그 칸이 "들어가는 칸"이라 어차피 줄지 않는다.
+            if (candidate.Tile != state.Previous)
+                moves.Add(new HintMoveCandidate(candidate.Tile, candidate.Score, true));
+        }
+        return moves;
     }
 
     private int ScoreHintCandidate(HintSearchState state, Tile candidate)
@@ -3090,8 +3236,8 @@ public partial class GameManager : MonoBehaviour
             state.Current,
             candidate,
             context,
-            state.GetRemainingCount,
-            state.IsLiveRemainingTile,
+            state.RemainingCountFunc,
+            state.LiveRemainingFunc,
             out _,
             out _,
             state.IsFixedKnotSolved(candidate));
@@ -3193,11 +3339,10 @@ public partial class GameManager : MonoBehaviour
             }
         }
 
-        var igniter = nextTile.GetComponent<IgniterTile>();
-        if (igniter != null && state.TryTriggerIgniter(igniter))
+        if (state.TryTriggerIgniter(nextTile))
         {
             if (debugEffects != null)
-                debugEffects.Add($"Igniter target={igniter.TargetID} Hidden 활성화");
+                debugEffects.Add($"Igniter target={nextTile.GetComponent<IgniterTile>()?.TargetID} Hidden 활성화");
             score += 18;
         }
 
@@ -3360,6 +3505,17 @@ public partial class GameManager : MonoBehaviour
         activeHintPreviewPoints.Clear();
         activeHintPreviewTiles.Clear();
         hintPreviewFollowIndex = 0;
+        // 이 경로가 지금 캐시된 해답의 앞부분이면 전체 해답을 함께 잡아 둔다(초반 가이드처럼 다른 경로면 비워 둔다).
+        activeHintSolutionPath.Clear();
+        activeHintSolutionReleases.Clear();
+        bool isPrefixOfCachedSolution = cachedHintSolutionPath.Count >= path.Count;
+        for (int i = 0; isPrefixOfCachedSolution && i < path.Count; i++)
+            isPrefixOfCachedSolution = cachedHintSolutionPath[i] == path[i];
+        if (isPrefixOfCachedSolution)
+        {
+            activeHintSolutionPath.AddRange(cachedHintSolutionPath);
+            activeHintSolutionReleases.AddRange(cachedHintSolutionReleases);
+        }
         for (int i = 0; i <= segmentCount; i++)
         {
             Vector3 point = path[i].transform.position;
@@ -3923,11 +4079,14 @@ public partial class GameManager : MonoBehaviour
     {
         public readonly Tile Tile;
         public readonly int Score;
+        /// <summary>이 이동 전에 손을 한 번 뗀다(TwinLink의 "직전 칸 제외"가 풀린다).</summary>
+        public readonly bool Release;
 
-        public HintMoveCandidate(Tile tile, int score)
+        public HintMoveCandidate(Tile tile, int score, bool release = false)
         {
             Tile = tile;
             Score = score;
+            Release = release;
         }
     }
 
@@ -3976,18 +4135,189 @@ public partial class GameManager : MonoBehaviour
         }
     }
 
+    /// <summary>
+    /// 힌트 탐색이 쓰는 보드의 고정 정보(칸 종류·이웃 관계). 탐색을 시작할 때 한 번 만들고 모든 탐색 상태가 함께 쓴다.
+    /// 상태를 복사하거나 키를 만들 때마다 컴포넌트를 다시 찾지 않게 하고, 죽은 상태 판정에 필요한 구조를 미리 만들어 둔다.
+    /// </summary>
+    private sealed class HintBoardInfo
+    {
+        public readonly int Width;
+        public readonly int Height;
+        public readonly Tile[] Tiles;            // [y * Width + x], 칸이 없으면 null
+        public readonly int[] TileIndices;       // 칸이 있는 인덱스
+        public readonly int[][] Neighbors;       // 상하좌우 이웃(칸이 있는 것만)
+        public readonly int[] Color;             // (x + y) 홀짝. 이동할 때마다 번갈아 바뀐다
+        public readonly bool[] IsRemote;         // CrossBlast·TwinLink·Charge: 떨어진 칸의 숫자를 바꾸는 종류
+        public readonly bool[] IsHidden;
+        public readonly bool[] IsIgniter;
+        public readonly int[] IgniterTarget;     // Igniter가 여는 그룹 번호(대소문자 무시 기준), 아니면 -1
+        public readonly int[][] IgniterOpens;    // Igniter가 여는 Hidden 인덱스들
+        public readonly int[][] HiddenOpeners;   // 이 Hidden을 열 수 있는 Igniter 인덱스들
+        public readonly int[] FixedKnotIndices;
+        public readonly int[] FixedKnotOrder;    // [칸 인덱스] 순서 타일의 targetOrder
+        public readonly int[][] TwinPartners;    // TwinLink 짝 인덱스들(아니면 null)
+        // 죽은 상태 판정·키 생성용 작업 버퍼. 힌트 탐색은 한 번에 하나만 돈다.
+        public readonly bool[] ScratchSeen;
+        public readonly int[] ScratchStack;
+        public readonly char[] ScratchKey;
+
+        private readonly Dictionary<Tile, int> indexByTile = new Dictionary<Tile, int>();
+        private static readonly int[] EmptyIndices = new int[0];
+
+        public HintBoardInfo(GameManager owner)
+        {
+            bool hasTiles = owner != null && owner.tiles != null;
+            Width = hasTiles ? Mathf.Max(0, owner.stageWidth) : 0;
+            Height = hasTiles ? Mathf.Max(0, owner.stageHeight) : 0;
+            int cellCount = Width * Height;
+            Tiles = new Tile[cellCount];
+            Neighbors = new int[cellCount][];
+            Color = new int[cellCount];
+            IsRemote = new bool[cellCount];
+            IsHidden = new bool[cellCount];
+            IsIgniter = new bool[cellCount];
+            IgniterTarget = new int[cellCount];
+            IgniterOpens = new int[cellCount][];
+            HiddenOpeners = new int[cellCount][];
+            FixedKnotOrder = new int[cellCount];
+            TwinPartners = new int[cellCount][];
+            ScratchSeen = new bool[cellCount];
+            ScratchStack = new int[cellCount];
+            ScratchKey = new char[cellCount + 3];
+
+            var indices = new List<int>(cellCount);
+            for (int row = 0; row < Height; row++)
+            {
+                for (int col = 0; col < Width; col++)
+                {
+                    Tile tile = owner.tiles[row, col];
+                    int index = row * Width + col;
+                    IgniterTarget[index] = -1;
+                    if (tile == null)
+                        continue;
+                    Tiles[index] = tile;
+                    indexByTile[tile] = index;
+                    indices.Add(index);
+                    Color[index] = (row + col) & 1;
+                }
+            }
+            TileIndices = indices.ToArray();
+
+            var targetNumbers = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+            var fixedKnots = new List<int>();
+            var hiddenOpeners = new Dictionary<int, List<int>>();
+            var scratch = new List<int>(4);
+            foreach (int index in TileIndices)
+            {
+                Tile tile = Tiles[index];
+                int row = index / Width;
+                int col = index % Width;
+
+                scratch.Clear();
+                for (int d = 0; d < CrossBlastDx.Length; d++)
+                {
+                    int nx = col + CrossBlastDx[d];
+                    int ny = row + CrossBlastDy[d];
+                    if (nx < 0 || ny < 0 || nx >= Width || ny >= Height || Tiles[ny * Width + nx] == null)
+                        continue;
+                    scratch.Add(ny * Width + nx);
+                }
+                Neighbors[index] = scratch.ToArray();
+
+                var twinLink = tile.GetComponent<TwinLinkTile>();
+                IsRemote[index] = twinLink != null || tile.GetComponent<CrossBlastTile>() != null || tile.GetComponent<ChargeTile>() != null;
+                IsHidden[index] = tile.GetComponent<HiddenTile>() != null;
+
+                if (twinLink != null && twinLink.Partners != null)
+                {
+                    scratch.Clear();
+                    foreach (TwinLinkTile partner in twinLink.Partners)
+                    {
+                        Tile partnerTile = partner != null ? partner.GetComponent<Tile>() : null;
+                        if (partnerTile != null && indexByTile.TryGetValue(partnerTile, out int partnerIndex))
+                            scratch.Add(partnerIndex);
+                    }
+                    TwinPartners[index] = scratch.ToArray();
+                }
+
+                var fixedKnot = tile.GetComponent<FixedKnotTile>();
+                if (fixedKnot != null)
+                {
+                    fixedKnots.Add(index);
+                    FixedKnotOrder[index] = fixedKnot.TargetOrder;
+                }
+
+                var igniter = tile.GetComponent<IgniterTile>();
+                if (igniter != null)
+                {
+                    IsIgniter[index] = true;
+                    string targetID = GetIgniterTargetID(igniter);
+                    if (!targetNumbers.TryGetValue(targetID, out int targetNumber))
+                    {
+                        targetNumber = targetNumbers.Count;
+                        targetNumbers[targetID] = targetNumber;
+                    }
+                    IgniterTarget[index] = targetNumber;
+
+                    scratch.Clear();
+                    if (owner.hiddenGroups != null && owner.hiddenGroups.TryGetValue(targetID, out List<HiddenTile> hiddenTiles) && hiddenTiles != null)
+                    {
+                        foreach (HiddenTile hidden in hiddenTiles)
+                        {
+                            Tile hiddenTile = hidden != null ? hidden.GetComponent<Tile>() : null;
+                            if (hiddenTile == null || !indexByTile.TryGetValue(hiddenTile, out int hiddenIndex))
+                                continue;
+                            scratch.Add(hiddenIndex);
+                            if (!hiddenOpeners.TryGetValue(hiddenIndex, out List<int> openers))
+                            {
+                                openers = new List<int>(1);
+                                hiddenOpeners[hiddenIndex] = openers;
+                            }
+                            openers.Add(index);
+                        }
+                    }
+                    IgniterOpens[index] = scratch.ToArray();
+                }
+            }
+
+            FixedKnotIndices = fixedKnots.ToArray();
+            foreach (int index in TileIndices)
+            {
+                if (IsHidden[index])
+                    HiddenOpeners[index] = hiddenOpeners.TryGetValue(index, out List<int> openers) ? openers.ToArray() : EmptyIndices;
+            }
+        }
+
+        public int IndexOf(Tile tile)
+        {
+            if (tile == null)
+                return -1;
+            return indexByTile.TryGetValue(tile, out int index) ? index : -1;
+        }
+    }
+
     private sealed class HintSearchState
     {
+        // flags[]의 비트. 앞의 둘은 칸 인덱스 기준, 마지막은 Igniter 대상 그룹 번호 기준(그룹 수는 칸 수보다 많을 수 없다).
+        private const byte FlagHiddenLive = 1;
+        private const byte FlagFixedKnotSolved = 2;
+        private const byte FlagTargetTriggered = 4;
+
         private readonly GameManager owner;
-        private readonly Dictionary<Tile, int> remainingCounts;
-        private readonly HashSet<Tile> liveHiddenTiles;
-        private readonly HashSet<string> triggeredIgniterTargets;
-        private readonly HashSet<Tile> solvedFixedKnots;
+        private readonly HintBoardInfo board;
+        private readonly int[] counts;
+        private readonly byte[] flags;
+        private Func<Tile, int> remainingCountFunc;
+        private Func<Tile, bool> liveRemainingFunc;
 
         public Tile Current;
         public Tile Previous;
         public int NextStepNumber;
         public int TotalRemainingCount { get; private set; }
+
+        /// <summary>규칙 커널에 넘기는 조회 함수. 호출할 때마다 델리게이트를 새로 만들지 않도록 상태마다 한 번만 만든다.</summary>
+        public Func<Tile, int> RemainingCountFunc => remainingCountFunc ?? (remainingCountFunc = GetRemainingCount);
+        public Func<Tile, bool> LiveRemainingFunc => liveRemainingFunc ?? (liveRemainingFunc = IsLiveRemainingTile);
 
         public HintSearchState(GameManager owner, Tile current, Tile previous, int nextStepNumber)
         {
@@ -3995,79 +4325,73 @@ public partial class GameManager : MonoBehaviour
             Current = current;
             Previous = previous;
             NextStepNumber = nextStepNumber;
-            remainingCounts = new Dictionary<Tile, int>();
-            liveHiddenTiles = new HashSet<Tile>();
-            triggeredIgniterTargets = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            solvedFixedKnots = new HashSet<Tile>();
+            board = new HintBoardInfo(owner);
+            counts = new int[board.Tiles.Length];
+            flags = new byte[board.Tiles.Length];
             CaptureCurrentBoard();
         }
 
         public HintSearchState(HintSearchState other)
         {
             owner = other.owner;
+            board = other.board;
             Current = other.Current;
             Previous = other.Previous;
             NextStepNumber = other.NextStepNumber;
             TotalRemainingCount = other.TotalRemainingCount;
-            remainingCounts = new Dictionary<Tile, int>(other.remainingCounts);
-            liveHiddenTiles = new HashSet<Tile>(other.liveHiddenTiles);
-            triggeredIgniterTargets = new HashSet<string>(other.triggeredIgniterTargets, StringComparer.OrdinalIgnoreCase);
-            solvedFixedKnots = new HashSet<Tile>(other.solvedFixedKnots);
+            counts = (int[])other.counts.Clone();
+            flags = (byte[])other.flags.Clone();
         }
 
         private void CaptureCurrentBoard()
         {
-            if (owner == null || owner.tiles == null)
-                return;
-
-            for (int row = 0; row < owner.stageHeight; row++)
+            foreach (int index in board.TileIndices)
             {
-                for (int col = 0; col < owner.stageWidth; col++)
+                Tile tile = board.Tiles[index];
+                int count = Mathf.Max(0, tile.CurrentNumber);
+                counts[index] = count;
+                TotalRemainingCount += count;
+
+                if (board.IsHidden[index])
                 {
-                    Tile tile = owner.tiles[row, col];
-                    if (tile == null)
-                        continue;
-
-                    int count = Mathf.Max(0, tile.CurrentNumber);
-                    remainingCounts[tile] = count;
-                    TotalRemainingCount += count;
-
                     var hidden = tile.GetComponent<HiddenTile>();
                     if (hidden != null && hidden.IsLive)
-                        liveHiddenTiles.Add(tile);
+                        flags[index] |= FlagHiddenLive;
+                }
 
+                if (board.IsIgniter[index])
+                {
                     var igniter = tile.GetComponent<IgniterTile>();
                     if (igniter != null && igniter.HasTriggered)
-                        triggeredIgniterTargets.Add(GetIgniterTargetID(igniter));
-
-                    var fixedKnot = tile.GetComponent<FixedKnotTile>();
-                    if (fixedKnot != null && fixedKnot.HasBeenSteppedCorrectly)
-                        solvedFixedKnots.Add(tile);
+                        flags[board.IgniterTarget[index]] |= FlagTargetTriggered;
                 }
+
+                var fixedKnot = tile.GetComponent<FixedKnotTile>();
+                if (fixedKnot != null && fixedKnot.HasBeenSteppedCorrectly)
+                    flags[index] |= FlagFixedKnotSolved;
             }
         }
 
         public int GetRemainingCount(Tile tile)
         {
-            if (tile == null)
-                return 0;
-            return remainingCounts.TryGetValue(tile, out int count) ? count : 0;
+            int index = board.IndexOf(tile);
+            return index >= 0 ? counts[index] : 0;
         }
 
         public bool IsLiveRemainingTile(Tile tile)
         {
-            if (tile == null || GetRemainingCount(tile) <= 0)
+            int index = board.IndexOf(tile);
+            if (index < 0 || counts[index] <= 0)
                 return false;
-
-            var hidden = tile.GetComponent<HiddenTile>();
-            return hidden == null || liveHiddenTiles.Contains(tile);
+            return !board.IsHidden[index] || (flags[index] & FlagHiddenLive) != 0;
         }
 
         public void Increment(Tile tile)
         {
-            if (tile == null || !remainingCounts.TryGetValue(tile, out int count) || count <= 0)
+            int index = board.IndexOf(tile);
+            if (index < 0 || counts[index] <= 0)
                 return;
-            remainingCounts[tile] = count + 1;
+            counts[index]++;
             TotalRemainingCount++;
         }
 
@@ -4080,10 +4404,12 @@ public partial class GameManager : MonoBehaviour
         {
             before = 0;
             after = 0;
-            if (tile == null)
+            int index = board.IndexOf(tile);
+            if (index < 0)
                 return false;
 
-            if (!remainingCounts.TryGetValue(tile, out int count) || count <= 0)
+            int count = counts[index];
+            if (count <= 0)
             {
                 before = count;
                 after = count;
@@ -4092,154 +4418,218 @@ public partial class GameManager : MonoBehaviour
 
             before = count;
             after = count - 1;
-            remainingCounts[tile] = after;
+            counts[index] = after;
             TotalRemainingCount = Mathf.Max(0, TotalRemainingCount - 1);
             return true;
         }
 
-        public bool TryTriggerIgniter(IgniterTile igniter)
+        /// <summary>igniterTile에 들어갔을 때: 아직 열지 않은 그룹이면 그 그룹의 Hidden(숫자가 남은 것)을 연다.</summary>
+        public bool TryTriggerIgniter(Tile igniterTile)
         {
-            if (owner == null || igniter == null)
+            int index = board.IndexOf(igniterTile);
+            if (index < 0 || !board.IsIgniter[index])
                 return false;
 
-            string targetID = GetIgniterTargetID(igniter);
-            if (!triggeredIgniterTargets.Add(targetID))
+            int target = board.IgniterTarget[index];
+            if ((flags[target] & FlagTargetTriggered) != 0)
                 return false;
-
-            if (owner.hiddenGroups == null || !owner.hiddenGroups.TryGetValue(targetID, out List<HiddenTile> hiddenTiles) || hiddenTiles == null)
-                return false;
+            flags[target] |= FlagTargetTriggered;
 
             bool activatedAny = false;
-            foreach (HiddenTile hidden in hiddenTiles)
+            int[] opens = board.IgniterOpens[index];
+            for (int i = 0; i < opens.Length; i++)
             {
-                if (hidden == null)
+                int hiddenIndex = opens[i];
+                if (counts[hiddenIndex] <= 0 || (flags[hiddenIndex] & FlagHiddenLive) != 0)
                     continue;
-
-                Tile hiddenTile = hidden.GetComponent<Tile>();
-                if (hiddenTile == null || GetRemainingCount(hiddenTile) <= 0)
-                    continue;
-
-                if (liveHiddenTiles.Add(hiddenTile))
-                    activatedAny = true;
+                flags[hiddenIndex] |= FlagHiddenLive;
+                activatedAny = true;
             }
-
             return activatedAny;
         }
 
         public void MarkFixedKnotSolved(Tile tile)
         {
-            if (tile != null)
-                solvedFixedKnots.Add(tile);
+            int index = board.IndexOf(tile);
+            if (index >= 0)
+                flags[index] |= FlagFixedKnotSolved;
         }
 
         public bool IsFixedKnotSolved(Tile tile)
         {
-            return tile != null && solvedFixedKnots.Contains(tile);
+            int index = board.IndexOf(tile);
+            return index >= 0 && (flags[index] & FlagFixedKnotSolved) != 0;
         }
 
         public bool HasMissedFixedKnot(int completedStepNumber)
         {
-            if (owner == null || owner.tiles == null)
+            int[] knots = board.FixedKnotIndices;
+            for (int i = 0; i < knots.Length; i++)
+            {
+                int index = knots[i];
+                if ((flags[index] & FlagFixedKnotSolved) == 0 && counts[index] > 0 && completedStepNumber >= board.FixedKnotOrder[index])
+                    return true;
+            }
+            return false;
+        }
+
+        private bool HasPendingFixedKnot()
+        {
+            int[] knots = board.FixedKnotIndices;
+            for (int i = 0; i < knots.Length; i++)
+            {
+                int index = knots[i];
+                if ((flags[index] & FlagFixedKnotSolved) == 0 && counts[index] > 0)
+                    return true;
+            }
+            return false;
+        }
+
+        /// <summary>
+        /// 지금 손을 떼면 다음 이동의 결과가 달라지는지. TwinLink 칸에 서 있고 직전 칸이 숫자가 남은 짝일 때만 그렇다
+        /// (손을 떼면 "직전 칸 제외"가 풀려 그 짝도 함께 줄어든다).
+        /// </summary>
+        public bool ReleaseChangesNextMove()
+        {
+            if (Previous == null)
+                return false;
+            int current = board.IndexOf(Current);
+            int[] partners = current >= 0 ? board.TwinPartners[current] : null;
+            if (partners == null)
+                return false;
+            int previous = board.IndexOf(Previous);
+            if (previous < 0 || counts[previous] <= 0)
+                return false;
+            for (int i = 0; i < partners.Length; i++)
+            {
+                if (partners[i] == previous)
+                    return true;
+            }
+            return false;
+        }
+
+        /// <summary>
+        /// 같은 키 = 앞으로 벌어질 일이 같은 상태. 실패 캐시가 잘 맞도록 결과에 영향이 없는 값은 뺀다:
+        /// 직전 칸은 손을 떼면 결과가 달라질 때만, 이동 수는 아직 밟지 않은 순서 타일이 남아 있을 때만 넣는다.
+        /// </summary>
+        public string BuildCacheKey()
+        {
+            char[] buffer = board.ScratchKey;
+            int cellCount = board.Tiles.Length;
+            buffer[0] = (char)(board.IndexOf(Current) + 1);
+            buffer[1] = (char)(ReleaseChangesNextMove() ? board.IndexOf(Previous) + 1 : 0);
+            buffer[2] = (char)(HasPendingFixedKnot() ? Mathf.Clamp(NextStepNumber, 0, 60000) : 0);
+            for (int i = 0; i < cellCount; i++)
+                buffer[3 + i] = (char)(Mathf.Min(counts[i], 4095) | (flags[i] << 12));
+            return new string(buffer, 0, cellCount + 3);
+        }
+
+        /// <summary>
+        /// 확실히 못 푸는 상태인지(값싼 필요조건만 본다. 파이썬 솔버 zs.py의 quick_dead와 같은 판정).
+        /// 떨어진 칸의 숫자를 바꾸는 타일(CrossBlast·TwinLink·Charge)이 하나라도 남아 있으면 아래 조건이 성립하지 않으므로 판단하지 않는다.
+        /// </summary>
+        public bool IsProvablyDead()
+        {
+            int[] indices = board.TileIndices;
+            for (int i = 0; i < indices.Length; i++)
+            {
+                int index = indices[i];
+                if (board.IsRemote[index] && counts[index] > 0)
+                    return false;
+            }
+
+            int current = board.IndexOf(Current);
+            if (current < 0)
                 return false;
 
-            for (int row = 0; row < owner.stageHeight; row++)
+            // 1) 숫자가 남은 칸은 모두 현재 칸에서 이어져 있어야 한다. Hidden은 이미 열렸거나, 열어 줄 Igniter가 남아 있으면 지나갈 수 있다고 본다.
+            bool[] seen = board.ScratchSeen;
+            int[] stack = board.ScratchStack;
+            for (int i = 0; i < indices.Length; i++)
+                seen[indices[i]] = false;
+            int stackCount = 0;
+            seen[current] = true;
+            stack[stackCount++] = current;
+            while (stackCount > 0)
             {
-                for (int col = 0; col < owner.stageWidth; col++)
+                int[] neighbors = board.Neighbors[stack[--stackCount]];
+                for (int i = 0; i < neighbors.Length; i++)
                 {
-                    Tile tile = owner.tiles[row, col];
-                    if (tile == null || solvedFixedKnots.Contains(tile) || GetRemainingCount(tile) <= 0)
+                    int next = neighbors[i];
+                    if (seen[next] || !IsPassableForReachability(next))
                         continue;
-
-                    var fixedKnot = tile.GetComponent<FixedKnotTile>();
-                    if (fixedKnot != null && completedStepNumber >= fixedKnot.TargetOrder)
-                        return true;
+                    seen[next] = true;
+                    stack[stackCount++] = next;
                 }
+            }
+
+            // 2) 이동할 때마다 칸의 홀짝이 바뀌고 각 칸은 숫자만큼 밟히므로, 현재 칸과 같은 홀짝인 칸들의 합이 정확히 (전체 합 + 1) / 2여야 한다.
+            int total = 0;
+            int sameColor = 0;
+            int currentColor = board.Color[current];
+            for (int i = 0; i < indices.Length; i++)
+            {
+                int index = indices[i];
+                int count = counts[index];
+                if (count <= 0)
+                    continue;
+                if (!seen[index])
+                    return true;
+                total += count;
+                if (board.Color[index] == currentColor)
+                    sameColor += count;
+            }
+            if (sameColor != (total + 1) / 2)
+                return true;
+
+            // 3) 숫자가 남은 이웃이 하나뿐인 칸(막다른 칸): 들어갈 때마다 그 이웃에서 와야 하므로 이웃의 숫자가 모자라면 못 푼다.
+            //    숫자가 같으면 거기서 끝나야 하는데, 끝나는 칸은 하나뿐이다.
+            int forcedEnds = 0;
+            for (int i = 0; i < indices.Length; i++)
+            {
+                int index = indices[i];
+                int count = counts[index];
+                if (index == current || count <= 0)
+                    continue;
+
+                int[] neighbors = board.Neighbors[index];
+                int liveNeighbors = 0;
+                int onlyNeighbor = -1;
+                for (int n = 0; n < neighbors.Length; n++)
+                {
+                    if (counts[neighbors[n]] <= 0)
+                        continue;
+                    liveNeighbors++;
+                    onlyNeighbor = neighbors[n];
+                }
+                if (liveNeighbors != 1)
+                    continue;
+                if (counts[onlyNeighbor] < count)
+                    return true;
+                if (counts[onlyNeighbor] == count && ++forcedEnds > 1)
+                    return true;
             }
 
             return false;
         }
 
-        public string BuildCacheKey()
+        private bool IsPassableForReachability(int index)
         {
-            StringBuilder sb = new StringBuilder(256);
-            AppendTileKey(sb, Current);
-            sb.Append('|');
-            AppendTileKey(sb, Previous);
-            sb.Append('|').Append(NextStepNumber).Append('|');
+            if (counts[index] <= 0)
+                return false;
+            if (!board.IsHidden[index] || (flags[index] & FlagHiddenLive) != 0)
+                return true;
 
-            if (owner != null && owner.tiles != null)
+            int[] openers = board.HiddenOpeners[index];
+            if (openers == null)
+                return false;
+            for (int i = 0; i < openers.Length; i++)
             {
-                for (int row = 0; row < owner.stageHeight; row++)
-                {
-                    for (int col = 0; col < owner.stageWidth; col++)
-                    {
-                        Tile tile = owner.tiles[row, col];
-                        if (tile == null)
-                        {
-                            sb.Append("x,");
-                            continue;
-                        }
-
-                        sb.Append(GetRemainingCount(tile)).Append(',');
-                    }
-                }
-
-                sb.Append('|');
-                for (int row = 0; row < owner.stageHeight; row++)
-                {
-                    for (int col = 0; col < owner.stageWidth; col++)
-                    {
-                        Tile tile = owner.tiles[row, col];
-                        if (tile == null)
-                            continue;
-
-                        if (tile.GetComponent<HiddenTile>() != null)
-                            sb.Append(liveHiddenTiles.Contains(tile) ? '1' : '0');
-                    }
-                }
-
-                sb.Append('|');
-                for (int row = 0; row < owner.stageHeight; row++)
-                {
-                    for (int col = 0; col < owner.stageWidth; col++)
-                    {
-                        Tile tile = owner.tiles[row, col];
-                        if (tile == null)
-                            continue;
-
-                        var igniter = tile.GetComponent<IgniterTile>();
-                        if (igniter != null)
-                            sb.Append(triggeredIgniterTargets.Contains(GetIgniterTargetID(igniter)) ? '1' : '0');
-                    }
-                }
-
-                sb.Append('|');
-                for (int row = 0; row < owner.stageHeight; row++)
-                {
-                    for (int col = 0; col < owner.stageWidth; col++)
-                    {
-                        Tile tile = owner.tiles[row, col];
-                        if (tile == null)
-                            continue;
-
-                        if (tile.GetComponent<FixedKnotTile>() != null)
-                            sb.Append(solvedFixedKnots.Contains(tile) ? '1' : '0');
-                    }
-                }
+                int igniterIndex = openers[i];
+                if (counts[igniterIndex] > 0 && (flags[board.IgniterTarget[igniterIndex]] & FlagTargetTriggered) == 0)
+                    return true;
             }
-
-            return sb.ToString();
-        }
-
-        private static void AppendTileKey(StringBuilder sb, Tile tile)
-        {
-            if (tile == null)
-            {
-                sb.Append("null");
-                return;
-            }
-
-            sb.Append(tile.X).Append(',').Append(tile.Y);
+            return false;
         }
     }
 
@@ -8548,6 +8938,30 @@ public partial class GameManager : MonoBehaviour
     /// <summary>테스트용: 무한 연구소 잠금 여부를 강제한다(null이면 실제 조건).</summary>
     public static void AutomationSetLabUnlocked(bool? unlocked) => labUnlockOverride = unlocked;
     public int AutomationFeverBoards => feverBoards;
+    /// <summary>테스트용: 마지막 힌트 계산의 결과 문자열(stored_solution…, solved…, not_found, time_limit, node_limit 등).</summary>
+    public string AutomationHintSolverStatus => cachedHintSolverStatus;
+    /// <summary>테스트용: 화면에 힌트 경로가 표시돼 있는지.</summary>
+    public bool AutomationHintPreviewVisible => activeHintPreviewLineCount > 0;
+    /// <summary>테스트용: 마지막으로 계산한 힌트가 끝에서 손을 떼라고 하는지.</summary>
+    public bool AutomationHintEndsWithRelease => cachedHintEndsWithRelease;
+    /// <summary>테스트용: 마지막으로 계산한 힌트 경로(시작 칸 포함).</summary>
+    public List<Vector2Int> AutomationHintPath()
+    {
+        var cells = new List<Vector2Int>(cachedHintPath.Count);
+        foreach (Tile tile in cachedHintPath)
+            cells.Add(new Vector2Int(tile.X, tile.Y));
+        return cells;
+    }
+
+    /// <summary>테스트용: 스테이지 번호 없이 판 데이터를 바로 올린다(임의의 보드로 규칙·힌트를 검증할 때). 진행도·통계는 건드리지 않는다.</summary>
+    public bool AutomationLoadBoard(StageData data)
+    {
+        if (data == null || isGameOverSequencePlaying)
+            return false;
+        PrepareForStageTransition();
+        LoadGeneratedBoard(data, "automation_board");
+        return true;
+    }
     public int AutomationFeverPops => feverPops;
     public List<Vector2Int> AutomationFeverSolution => feverSolution;
 
@@ -8636,17 +9050,8 @@ public partial class GameManager : MonoBehaviour
 
     public void AutomationEndDrag()
     {
-        gameplayFeedback?.DragReleased(currentPath.Count > 0 ? currentPath[currentPath.Count - 1] : currentStartTile);
-        gameplayFeedback?.ReleasePath();
-        ClearMoveRuleSnackbarState();
-        bool movedThisStroke = isDragging && currentPath.Count > 1;
-        isDragging = false;
-        ResetTrail();
-        CommitPathAndSetCurrentPosition();
-        CheckVictoryCondition(currentStartTile);
-        CheckStageClear();
-        if (!stageCleared && !CheckAndHandleBoardFailure(currentStartTile))
-            CheckLabOneStrokeLifted(movedThisStroke);
+        // 실제로 손을 뗄 때와 같은 코드를 탄다(따로 복사해 두면 한쪽만 고쳐져 테스트가 실제 동작을 못 본다).
+        ReleaseActiveDrag();
     }
 
     public bool AutomationHintAvailableNow()

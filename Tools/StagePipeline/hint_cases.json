@@ -1,0 +1,634 @@
+{
+"cases": [
+{
+"name": "stage5-ok",
+"stage": 5,
+"board": "",
+"strokes": "1,0;1,1",
+"solvable": true,
+"releaseRequired": false,
+"mustFinish": true
+},
+{
+"name": "stage12-ok",
+"stage": 12,
+"board": "",
+"strokes": "1,4|0,4;0,3;0,4;0,3",
+"solvable": true,
+"releaseRequired": false,
+"mustFinish": true
+},
+{
+"name": "stage12-dead",
+"stage": 12,
+"board": "",
+"strokes": "1,4;0,4;0,3;0,2",
+"solvable": false,
+"releaseRequired": false,
+"mustFinish": true
+},
+{
+"name": "stage18-dead",
+"stage": 18,
+"board": "",
+"strokes": "3,5;3,6;3,5;3,4;3,5",
+"solvable": false,
+"releaseRequired": false,
+"mustFinish": true
+},
+{
+"name": "stage18-ok",
+"stage": 18,
+"board": "",
+"strokes": "3,5;2,5;3,5;3,6;3,5;3,4;3,3;3,2;2,2;1,2;1,1;1,0",
+"solvable": true,
+"releaseRequired": false,
+"mustFinish": true
+},
+{
+"name": "stage30-ok",
+"stage": 30,
+"board": "",
+"strokes": "1,2;2,2;2,1;1,1",
+"solvable": true,
+"releaseRequired": false,
+"mustFinish": true
+},
+{
+"name": "stage30-dead",
+"stage": 30,
+"board": "",
+"strokes": "1,0;0,0;0,1;1,1;2,1",
+"solvable": false,
+"releaseRequired": false,
+"mustFinish": true
+},
+{
+"name": "stage44-ok",
+"stage": 44,
+"board": "",
+"strokes": "1,1;1,0;0,0;0,1",
+"solvable": true,
+"releaseRequired": false,
+"mustFinish": true
+},
+{
+"name": "stage44-dead",
+"stage": 44,
+"board": "",
+"strokes": "1,1;0,1;0,0;0,1;0,0|0,1|0,0",
+"solvable": false,
+"releaseRequired": false,
+"mustFinish": true
+},
+{
+"name": "stage60-ok",
+"stage": 60,
+"board": "",
+"strokes": "3,0|3,1;3,2;3,3;2,3;1,3",
+"solvable": true,
+"releaseRequired": false,
+"mustFinish": true
+},
+{
+"name": "stage60-dead",
+"stage": 60,
+"board": "",
+"strokes": "3,2;3,1;3,2|3,1|3,0",
+"solvable": false,
+"releaseRequired": false,
+"mustFinish": true
+},
+{
+"name": "stage75-dead",
+"stage": 75,
+"board": "",
+"strokes": "0,2;0,1|0,0|0,1|1,1;1,0;1,1",
+"solvable": false,
+"releaseRequired": false,
+"mustFinish": true
+},
+{
+"name": "stage75-ok",
+"stage": 75,
+"board": "",
+"strokes": "0,2;0,1;0,0|1,0;2,0;2,1",
+"solvable": true,
+"releaseRequired": false,
+"mustFinish": true
+},
+{
+"name": "stage92-ok",
+"stage": 92,
+"board": "",
+"strokes": "2,3;2,2;2,1;3,1;3,0|2,0;3,0;2,0|2,1;2,0;2,1;1,1",
+"solvable": true,
+"releaseRequired": false,
+"mustFinish": true
+},
+{
+"name": "stage92-dead",
+"stage": 92,
+"board": "",
+"strokes": "2,3;2,2;2,1;2,0;3,0;2,0;3,0;2,0;2,1",
+"solvable": false,
+"releaseRequired": false,
+"mustFinish": true
+},
+{
+"name": "stage110-ok",
+"stage": 110,
+"board": "",
+"strokes": "1,1;1,0",
+"solvable": true,
+"releaseRequired": false,
+"mustFinish": true
+},
+{
+"name": "stage110-dead",
+"stage": 110,
+"board": "",
+"strokes": "0,0;1,0;0,0;0,1;0,2;0,1;0,2",
+"solvable": false,
+"releaseRequired": false,
+"mustFinish": true
+},
+{
+"name": "stage141-ok",
+"stage": 141,
+"board": "",
+"strokes": "2,6;1,6;2,6",
+"solvable": true,
+"releaseRequired": false,
+"mustFinish": true
+},
+{
+"name": "stage141-dead",
+"stage": 141,
+"board": "",
+"strokes": "2,6;1,6;2,6;1,6|1,5;1,4;1,3;1,2;1,1",
+"solvable": false,
+"releaseRequired": false,
+"mustFinish": true
+},
+{
+"name": "stage160-ok",
+"stage": 160,
+"board": "",
+"strokes": "2,2;1,2",
+"solvable": true,
+"releaseRequired": false,
+"mustFinish": true
+},
+{
+"name": "stage160-dead",
+"stage": 160,
+"board": "",
+"strokes": "2,2;1,2;0,2;0,1",
+"solvable": false,
+"releaseRequired": false,
+"mustFinish": true
+},
+{
+"name": "stage171-dead",
+"stage": 171,
+"board": "",
+"strokes": "5,0;5,1;4,1;4,0;3,0|3,1;2,1;2,2;1,2;1,3;2,3|1,3",
+"solvable": false,
+"releaseRequired": false,
+"mustFinish": true
+},
+{
+"name": "stage171-ok",
+"stage": 171,
+"board": "",
+"strokes": "5,0;5,1|4,1;4,0;5,0",
+"solvable": true,
+"releaseRequired": false,
+"mustFinish": true
+},
+{
+"name": "stage190-dead",
+"stage": 190,
+"board": "",
+"strokes": "0,2|1,2|0,2",
+"solvable": false,
+"releaseRequired": false,
+"mustFinish": true
+},
+{
+"name": "stage190-ok",
+"stage": 190,
+"board": "",
+"strokes": "0,2;0,3",
+"solvable": true,
+"releaseRequired": false,
+"mustFinish": true
+},
+{
+"name": "stage205-dead",
+"stage": 205,
+"board": "",
+"strokes": "1,1;2,1",
+"solvable": false,
+"releaseRequired": false,
+"mustFinish": true
+},
+{
+"name": "stage205-ok",
+"stage": 205,
+"board": "",
+"strokes": "1,3;2,3;3,3;2,3;2,2",
+"solvable": true,
+"releaseRequired": false,
+"mustFinish": true
+},
+{
+"name": "stage216-dead",
+"stage": 216,
+"board": "",
+"strokes": "1,4;1,5;2,5;3,5;3,4|4,4;5,4|5,5;6,5|6,4;6,3;6,2",
+"solvable": false,
+"releaseRequired": false,
+"mustFinish": true
+},
+{
+"name": "stage216-ok",
+"stage": 216,
+"board": "",
+"strokes": "1,2;1,1;1,0;2,0",
+"solvable": true,
+"releaseRequired": false,
+"mustFinish": true
+},
+{
+"name": "stage231-ok",
+"stage": 231,
+"board": "",
+"strokes": "4,0;3,0|2,0;1,0;0,0;1,0;1,1;1,2;0,2",
+"solvable": true,
+"releaseRequired": false,
+"mustFinish": true
+},
+{
+"name": "stage231-dead",
+"stage": 231,
+"board": "",
+"strokes": "4,0;3,0;2,0;1,0;1,1;1,2;1,3;0,3|0,4;0,3;0,4",
+"solvable": false,
+"releaseRequired": false,
+"mustFinish": true
+},
+{
+"name": "stage260-ok",
+"stage": 260,
+"board": "",
+"strokes": "0,1;0,2;0,1;1,1|2,1;1,1",
+"solvable": true,
+"releaseRequired": false,
+"mustFinish": true
+},
+{
+"name": "stage260-dead",
+"stage": 260,
+"board": "",
+"strokes": "0,1|0,2;0,1;1,1;1,0;2,0|1,0;2,0;3,0|2,0",
+"solvable": false,
+"releaseRequired": false,
+"mustFinish": true
+},
+{
+"name": "stage310-dead",
+"stage": 310,
+"board": "",
+"strokes": "4,1;4,0|4,1;4,2;3,2;2,2;2,3;1,3;1,4;2,4;2,3",
+"solvable": false,
+"releaseRequired": false,
+"mustFinish": true
+},
+{
+"name": "stage310-ok",
+"stage": 310,
+"board": "",
+"strokes": "4,1;4,0;4,1;4,2;3,2;2,2",
+"solvable": true,
+"releaseRequired": false,
+"mustFinish": true
+},
+{
+"name": "stage410-ok",
+"stage": 410,
+"board": "",
+"strokes": "0,1;0,0;1,0;0,0;1,0;2,0;2,1;2,0;3,0",
+"solvable": true,
+"releaseRequired": false,
+"mustFinish": true
+},
+{
+"name": "stage410-dead",
+"stage": 410,
+"board": "",
+"strokes": "0,1;1,1;2,1;1,1;0,1;0,0;1,0;0,0;1,0;2,0;3,0",
+"solvable": false,
+"releaseRequired": false,
+"mustFinish": true
+},
+{
+"name": "stage430-dead",
+"stage": 430,
+"board": "",
+"strokes": "3,0;3,1|3,0;3,1;3,0;2,0;1,0",
+"solvable": false,
+"releaseRequired": false,
+"mustFinish": true
+},
+{
+"name": "stage430-ok",
+"stage": 430,
+"board": "",
+"strokes": "3,0;2,0",
+"solvable": true,
+"releaseRequired": false,
+"mustFinish": true
+},
+{
+"name": "stage451-dead",
+"stage": 451,
+"board": "",
+"strokes": "0,1|0,2",
+"solvable": false,
+"releaseRequired": false,
+"mustFinish": true
+},
+{
+"name": "stage451-ok",
+"stage": 451,
+"board": "",
+"strokes": "0,3;0,2|0,1",
+"solvable": true,
+"releaseRequired": false,
+"mustFinish": true
+},
+{
+"name": "stage500-dead",
+"stage": 500,
+"board": "",
+"strokes": "1,4;2,4;1,4;1,5;2,5;3,5",
+"solvable": false,
+"releaseRequired": false,
+"mustFinish": true
+},
+{
+"name": "stage500-ok",
+"stage": 500,
+"board": "",
+"strokes": "3,4;4,4;5,4;5,5",
+"solvable": true,
+"releaseRequired": false,
+"mustFinish": true
+},
+{
+"name": "stage640-dead",
+"stage": 640,
+"board": "",
+"strokes": "0,1;1,1;0,1",
+"solvable": false,
+"releaseRequired": false,
+"mustFinish": true
+},
+{
+"name": "stage640-ok",
+"stage": 640,
+"board": "",
+"strokes": "0,1;1,1",
+"solvable": true,
+"releaseRequired": false,
+"mustFinish": true
+},
+{
+"name": "stage702-dead",
+"stage": 702,
+"board": "",
+"strokes": "3,1;3,2|2,2|1,2;0,2;0,1;1,1;2,1|3,1|3,0;3,1;4,1",
+"solvable": false,
+"releaseRequired": false,
+"mustFinish": true
+},
+{
+"name": "stage702-ok",
+"stage": 702,
+"board": "",
+"strokes": "2,0;2,1|2,2;1,2;0,2;0,1;1,1;0,1",
+"solvable": true,
+"releaseRequired": false,
+"mustFinish": true
+},
+{
+"name": "stage850-ok",
+"stage": 850,
+"board": "",
+"strokes": "5,1;4,1",
+"solvable": true,
+"releaseRequired": false,
+"mustFinish": true
+},
+{
+"name": "stage850-dead",
+"stage": 850,
+"board": "",
+"strokes": "4,2;4,1;4,0",
+"solvable": false,
+"releaseRequired": false,
+"mustFinish": true
+},
+{
+"name": "stage990-dead",
+"stage": 990,
+"board": "",
+"strokes": "2,3;2,4;2,3;2,4;1,4",
+"solvable": false,
+"releaseRequired": false,
+"mustFinish": true
+},
+{
+"name": "stage990-ok",
+"stage": 990,
+"board": "",
+"strokes": "3,2;4,2;4,3;4,4",
+"solvable": true,
+"releaseRequired": false,
+"mustFinish": true
+},
+{
+"name": "stage385-lift-required",
+"stage": 385,
+"board": "",
+"strokes": "2,4;2,3;2,2;2,1|3,1|3,0|3,1|2,1;1,1;1,2",
+"solvable": true,
+"releaseRequired": true,
+"mustFinish": true
+},
+{
+"name": "stage508-lift-required",
+"stage": 508,
+"board": "",
+"strokes": "1,1;1,2;1,1;0,1|0,0|0,1;0,0;1,0",
+"solvable": true,
+"releaseRequired": true,
+"mustFinish": true
+},
+{
+"name": "stage517-lift-required",
+"stage": 517,
+"board": "",
+"strokes": "2,1;1,1;1,2;1,1",
+"solvable": true,
+"releaseRequired": true,
+"mustFinish": true
+},
+{
+"name": "stage519-lift-required",
+"stage": 519,
+"board": "",
+"strokes": "1,0|2,0;2,1;3,1;4,1;3,1",
+"solvable": true,
+"releaseRequired": true,
+"mustFinish": true
+},
+{
+"name": "stage852-lift-required",
+"stage": 852,
+"board": "",
+"strokes": "1,2|1,1;1,0",
+"solvable": true,
+"releaseRequired": true,
+"mustFinish": true
+},
+{
+"name": "stage863-lift-required",
+"stage": 863,
+"board": "",
+"strokes": "0,3;0,2;0,3;1,3;2,3;3,3;4,3;3,3|4,3",
+"solvable": true,
+"releaseRequired": true,
+"mustFinish": true
+},
+{
+"name": "tiny-lift-required",
+"stage": 0,
+"board": "{\"stageID\":0,\"width\":3,\"height\":2,\"startPoint\":{\"x\":2,\"y\":0},\"cells\":[{\"x\":0,\"y\":0,\"count\":3,\"type\":\"Normal\"},{\"x\":1,\"y\":0,\"count\":1,\"type\":\"Normal\"},{\"x\":2,\"y\":0,\"count\":1,\"type\":\"Normal\"},{\"x\":0,\"y\":1,\"count\":3,\"type\":\"Normal\"},{\"x\":1,\"y\":1,\"count\":1,\"type\":\"TwinLink\",\"linkID\":101},{\"x\":2,\"y\":1,\"count\":2,\"type\":\"TwinLink\",\"linkID\":101}]}",
+"strokes": "",
+"solvable": true,
+"releaseRequired": true,
+"mustFinish": true
+},
+{
+"name": "walk6x7-0-ok",
+"stage": 0,
+"board": "{\"stageID\":0,\"width\":6,\"height\":7,\"startPoint\":{\"x\":1,\"y\":4},\"cells\":[{\"x\":0,\"y\":2,\"count\":1,\"type\":\"Normal\"},{\"x\":0,\"y\":3,\"count\":2,\"type\":\"Normal\"},{\"x\":0,\"y\":4,\"count\":2,\"type\":\"Normal\"},{\"x\":0,\"y\":5,\"count\":1,\"type\":\"Normal\"},{\"x\":1,\"y\":2,\"count\":2,\"type\":\"Normal\"},{\"x\":1,\"y\":3,\"count\":2,\"type\":\"Normal\"},{\"x\":1,\"y\":4,\"count\":2,\"type\":\"Normal\"},{\"x\":1,\"y\":5,\"count\":1,\"type\":\"Normal\"},{\"x\":2,\"y\":0,\"count\":2,\"type\":\"Normal\"},{\"x\":2,\"y\":1,\"count\":2,\"type\":\"Normal\"},{\"x\":2,\"y\":2,\"count\":2,\"type\":\"Normal\"},{\"x\":2,\"y\":3,\"count\":1,\"type\":\"Normal\"},{\"x\":3,\"y\":0,\"count\":2,\"type\":\"Normal\"},{\"x\":3,\"y\":1,\"count\":1,\"type\":\"Normal\"},{\"x\":3,\"y\":5,\"count\":1,\"type\":\"Normal\"},{\"x\":4,\"y\":0,\"count\":1,\"type\":\"Normal\"},{\"x\":4,\"y\":4,\"count\":1,\"type\":\"Normal\"},{\"x\":4,\"y\":5,\"count\":2,\"type\":\"Normal\"},{\"x\":4,\"y\":6,\"count\":2,\"type\":\"Normal\"},{\"x\":5,\"y\":0,\"count\":1,\"type\":\"Normal\"},{\"x\":5,\"y\":1,\"count\":1,\"type\":\"Normal\"},{\"x\":5,\"y\":2,\"count\":1,\"type\":\"Normal\"},{\"x\":5,\"y\":3,\"count\":1,\"type\":\"Normal\"},{\"x\":5,\"y\":4,\"count\":2,\"type\":\"Normal\"},{\"x\":5,\"y\":5,\"count\":2,\"type\":\"Normal\"},{\"x\":5,\"y\":6,\"count\":2,\"type\":\"Normal\"}]}",
+"strokes": "1,5;0,5;0,4;1,4",
+"solvable": true,
+"releaseRequired": false,
+"mustFinish": true
+},
+{
+"name": "walk6x7-1-ok",
+"stage": 0,
+"board": "{\"stageID\":0,\"width\":6,\"height\":7,\"startPoint\":{\"x\":5,\"y\":0},\"cells\":[{\"x\":2,\"y\":0,\"count\":1,\"type\":\"Normal\"},{\"x\":2,\"y\":1,\"count\":2,\"type\":\"Normal\"},{\"x\":2,\"y\":2,\"count\":2,\"type\":\"Normal\"},{\"x\":3,\"y\":0,\"count\":2,\"type\":\"Normal\"},{\"x\":3,\"y\":1,\"count\":2,\"type\":\"Normal\"},{\"x\":3,\"y\":2,\"count\":2,\"type\":\"Normal\"},{\"x\":3,\"y\":3,\"count\":1,\"type\":\"Normal\"},{\"x\":3,\"y\":4,\"count\":2,\"type\":\"Normal\"},{\"x\":3,\"y\":5,\"count\":1,\"type\":\"Normal\"},{\"x\":3,\"y\":6,\"count\":1,\"type\":\"Normal\"},{\"x\":4,\"y\":0,\"count\":2,\"type\":\"Normal\"},{\"x\":4,\"y\":1,\"count\":2,\"type\":\"Normal\"},{\"x\":4,\"y\":2,\"count\":2,\"type\":\"Normal\"},{\"x\":4,\"y\":3,\"count\":2,\"type\":\"Normal\"},{\"x\":4,\"y\":4,\"count\":2,\"type\":\"Normal\"},{\"x\":4,\"y\":5,\"count\":2,\"type\":\"Normal\"},{\"x\":4,\"y\":6,\"count\":1,\"type\":\"Normal\"},{\"x\":5,\"y\":0,\"count\":2,\"type\":\"Normal\"},{\"x\":5,\"y\":1,\"count\":2,\"type\":\"Normal\"},{\"x\":5,\"y\":2,\"count\":1,\"type\":\"Normal\"},{\"x\":5,\"y\":3,\"count\":2,\"type\":\"Normal\"},{\"x\":5,\"y\":4,\"count\":2,\"type\":\"Normal\"},{\"x\":5,\"y\":5,\"count\":2,\"type\":\"Normal\"}]}",
+"strokes": "4,0;3,0;3,1;3,2;3,1;2,1;2,2;3,2;2,2;2,1;2,0",
+"solvable": true,
+"releaseRequired": false,
+"mustFinish": true
+},
+{
+"name": "walk6x7-2-ok",
+"stage": 0,
+"board": "{\"stageID\":0,\"width\":6,\"height\":7,\"startPoint\":{\"x\":2,\"y\":6},\"cells\":[{\"x\":0,\"y\":5,\"count\":1,\"type\":\"Normal\"},{\"x\":0,\"y\":6,\"count\":1,\"type\":\"Normal\"},{\"x\":1,\"y\":2,\"count\":1,\"type\":\"Normal\"},{\"x\":1,\"y\":3,\"count\":2,\"type\":\"Normal\"},{\"x\":1,\"y\":5,\"count\":2,\"type\":\"Normal\"},{\"x\":1,\"y\":6,\"count\":2,\"type\":\"Normal\"},{\"x\":2,\"y\":0,\"count\":1,\"type\":\"Normal\"},{\"x\":2,\"y\":1,\"count\":2,\"type\":\"Normal\"},{\"x\":2,\"y\":2,\"count\":2,\"type\":\"Normal\"},{\"x\":2,\"y\":3,\"count\":2,\"type\":\"Normal\"},{\"x\":2,\"y\":4,\"count\":1,\"type\":\"Normal\"},{\"x\":2,\"y\":5,\"count\":2,\"type\":\"Normal\"},{\"x\":2,\"y\":6,\"count\":2,\"type\":\"Normal\"},{\"x\":3,\"y\":0,\"count\":2,\"type\":\"Normal\"},{\"x\":3,\"y\":1,\"count\":2,\"type\":\"Normal\"},{\"x\":3,\"y\":2,\"count\":2,\"type\":\"Normal\"},{\"x\":3,\"y\":3,\"count\":2,\"type\":\"Normal\"},{\"x\":3,\"y\":4,\"count\":2,\"type\":\"Normal\"},{\"x\":3,\"y\":5,\"count\":1,\"type\":\"Normal\"},{\"x\":4,\"y\":0,\"count\":1,\"type\":\"Normal\"},{\"x\":4,\"y\":2,\"count\":2,\"type\":\"Normal\"},{\"x\":4,\"y\":3,\"count\":1,\"type\":\"Normal\"},{\"x\":5,\"y\":0,\"count\":1,\"type\":\"Normal\"},{\"x\":5,\"y\":1,\"count\":1,\"type\":\"Normal\"},{\"x\":5,\"y\":2,\"count\":2,\"type\":\"Normal\"}]}",
+"strokes": "2,5;2,6;1,6;0,6;1,6;1,5;0,5;1,5;2,5;3,5;3,4",
+"solvable": true,
+"releaseRequired": false,
+"mustFinish": true
+},
+{
+"name": "walk6x7-3-ok",
+"stage": 0,
+"board": "{\"stageID\":0,\"width\":6,\"height\":7,\"startPoint\":{\"x\":5,\"y\":6},\"cells\":[{\"x\":0,\"y\":0,\"count\":2,\"type\":\"Normal\"},{\"x\":0,\"y\":1,\"count\":2,\"type\":\"Normal\"},{\"x\":0,\"y\":2,\"count\":1,\"type\":\"Normal\"},{\"x\":1,\"y\":0,\"count\":2,\"type\":\"Normal\"},{\"x\":1,\"y\":1,\"count\":2,\"type\":\"Normal\"},{\"x\":2,\"y\":0,\"count\":1,\"type\":\"Normal\"},{\"x\":2,\"y\":1,\"count\":1,\"type\":\"Normal\"},{\"x\":3,\"y\":0,\"count\":1,\"type\":\"Normal\"},{\"x\":3,\"y\":3,\"count\":2,\"type\":\"Normal\"},{\"x\":3,\"y\":4,\"count\":2,\"type\":\"Normal\"},{\"x\":3,\"y\":5,\"count\":2,\"type\":\"Normal\"},{\"x\":3,\"y\":6,\"count\":1,\"type\":\"Normal\"},{\"x\":4,\"y\":0,\"count\":2,\"type\":\"Normal\"},{\"x\":4,\"y\":1,\"count\":1,\"type\":\"Normal\"},{\"x\":4,\"y\":3,\"count\":2,\"type\":\"Normal\"},{\"x\":4,\"y\":4,\"count\":2,\"type\":\"Normal\"},{\"x\":4,\"y\":5,\"count\":2,\"type\":\"Normal\"},{\"x\":4,\"y\":6,\"count\":1,\"type\":\"Normal\"},{\"x\":5,\"y\":0,\"count\":2,\"type\":\"Normal\"},{\"x\":5,\"y\":1,\"count\":2,\"type\":\"Normal\"},{\"x\":5,\"y\":2,\"count\":1,\"type\":\"Normal\"},{\"x\":5,\"y\":3,\"count\":2,\"type\":\"Normal\"},{\"x\":5,\"y\":4,\"count\":1,\"type\":\"Normal\"},{\"x\":5,\"y\":6,\"count\":1,\"type\":\"Normal\"}]}",
+"strokes": "4,6;3,6;3,5;4,5;3,5;4,5;4,4;5,4;4,4",
+"solvable": true,
+"releaseRequired": false,
+"mustFinish": true
+},
+{
+"name": "walk6x7-4-ok",
+"stage": 0,
+"board": "{\"stageID\":0,\"width\":6,\"height\":7,\"startPoint\":{\"x\":4,\"y\":1},\"cells\":[{\"x\":0,\"y\":5,\"count\":2,\"type\":\"Normal\"},{\"x\":0,\"y\":6,\"count\":2,\"type\":\"Normal\"},{\"x\":1,\"y\":3,\"count\":1,\"type\":\"Normal\"},{\"x\":1,\"y\":4,\"count\":2,\"type\":\"Normal\"},{\"x\":1,\"y\":5,\"count\":2,\"type\":\"Normal\"},{\"x\":1,\"y\":6,\"count\":2,\"type\":\"Normal\"},{\"x\":2,\"y\":2,\"count\":1,\"type\":\"Normal\"},{\"x\":2,\"y\":3,\"count\":1,\"type\":\"Normal\"},{\"x\":2,\"y\":4,\"count\":2,\"type\":\"Normal\"},{\"x\":2,\"y\":5,\"count\":1,\"type\":\"Normal\"},{\"x\":2,\"y\":6,\"count\":1,\"type\":\"Normal\"},{\"x\":3,\"y\":2,\"count\":2,\"type\":\"Normal\"},{\"x\":3,\"y\":3,\"count\":2,\"type\":\"Normal\"},{\"x\":3,\"y\":4,\"count\":2,\"type\":\"Normal\"},{\"x\":3,\"y\":5,\"count\":1,\"type\":\"Normal\"},{\"x\":3,\"y\":6,\"count\":1,\"type\":\"Normal\"},{\"x\":4,\"y\":1,\"count\":2,\"type\":\"Normal\"},{\"x\":4,\"y\":2,\"count\":2,\"type\":\"Normal\"},{\"x\":4,\"y\":3,\"count\":2,\"type\":\"Normal\"},{\"x\":4,\"y\":4,\"count\":2,\"type\":\"Normal\"},{\"x\":5,\"y\":1,\"count\":2,\"type\":\"Normal\"},{\"x\":5,\"y\":2,\"count\":2,\"type\":\"Normal\"},{\"x\":5,\"y\":3,\"count\":2,\"type\":\"Normal\"},{\"x\":5,\"y\":4,\"count\":1,\"type\":\"Normal\"}]}",
+"strokes": "5,1;5,2;4,2",
+"solvable": true,
+"releaseRequired": false,
+"mustFinish": true
+},
+{
+"name": "walk6x7-5-dead",
+"stage": 0,
+"board": "{\"stageID\":0,\"width\":6,\"height\":7,\"startPoint\":{\"x\":5,\"y\":4},\"cells\":[{\"x\":1,\"y\":1,\"count\":2,\"type\":\"Normal\"},{\"x\":1,\"y\":2,\"count\":1,\"type\":\"Normal\"},{\"x\":2,\"y\":0,\"count\":1,\"type\":\"Normal\"},{\"x\":2,\"y\":1,\"count\":2,\"type\":\"Normal\"},{\"x\":2,\"y\":2,\"count\":1,\"type\":\"Normal\"},{\"x\":2,\"y\":3,\"count\":1,\"type\":\"Normal\"},{\"x\":3,\"y\":0,\"count\":1,\"type\":\"Normal\"},{\"x\":3,\"y\":1,\"count\":2,\"type\":\"Normal\"},{\"x\":3,\"y\":2,\"count\":1,\"type\":\"Normal\"},{\"x\":3,\"y\":3,\"count\":2,\"type\":\"Normal\"},{\"x\":3,\"y\":4,\"count\":2,\"type\":\"Normal\"},{\"x\":3,\"y\":5,\"count\":2,\"type\":\"Normal\"},{\"x\":3,\"y\":6,\"count\":1,\"type\":\"Normal\"},{\"x\":4,\"y\":1,\"count\":2,\"type\":\"Normal\"},{\"x\":4,\"y\":2,\"count\":2,\"type\":\"Normal\"},{\"x\":4,\"y\":3,\"count\":1,\"type\":\"Normal\"},{\"x\":4,\"y\":4,\"count\":2,\"type\":\"Normal\"},{\"x\":4,\"y\":5,\"count\":2,\"type\":\"Normal\"},{\"x\":4,\"y\":6,\"count\":2,\"type\":\"Normal\"},{\"x\":5,\"y\":1,\"count\":1,\"type\":\"Normal\"},{\"x\":5,\"y\":2,\"count\":2,\"type\":\"Normal\"},{\"x\":5,\"y\":3,\"count\":1,\"type\":\"Normal\"},{\"x\":5,\"y\":4,\"count\":2,\"type\":\"Normal\"},{\"x\":5,\"y\":5,\"count\":2,\"type\":\"Normal\"},{\"x\":5,\"y\":6,\"count\":2,\"type\":\"Normal\"}]}",
+"strokes": "5,5;5,4;5,5;5,6;4,6;4,5;3,5",
+"solvable": false,
+"releaseRequired": false,
+"mustFinish": false
+},
+{
+"name": "walk6x7-6-dead",
+"stage": 0,
+"board": "{\"stageID\":0,\"width\":6,\"height\":7,\"startPoint\":{\"x\":4,\"y\":4},\"cells\":[{\"x\":0,\"y\":3,\"count\":1,\"type\":\"Normal\"},{\"x\":0,\"y\":4,\"count\":1,\"type\":\"Normal\"},{\"x\":0,\"y\":5,\"count\":2,\"type\":\"Normal\"},{\"x\":0,\"y\":6,\"count\":2,\"type\":\"Normal\"},{\"x\":1,\"y\":3,\"count\":2,\"type\":\"Normal\"},{\"x\":1,\"y\":4,\"count\":2,\"type\":\"Normal\"},{\"x\":1,\"y\":5,\"count\":2,\"type\":\"Normal\"},{\"x\":1,\"y\":6,\"count\":2,\"type\":\"Normal\"},{\"x\":2,\"y\":4,\"count\":2,\"type\":\"Normal\"},{\"x\":2,\"y\":5,\"count\":1,\"type\":\"Normal\"},{\"x\":2,\"y\":6,\"count\":1,\"type\":\"Normal\"},{\"x\":3,\"y\":0,\"count\":1,\"type\":\"Normal\"},{\"x\":3,\"y\":4,\"count\":2,\"type\":\"Normal\"},{\"x\":3,\"y\":6,\"count\":1,\"type\":\"Normal\"},{\"x\":4,\"y\":0,\"count\":2,\"type\":\"Normal\"},{\"x\":4,\"y\":1,\"count\":2,\"type\":\"Normal\"},{\"x\":4,\"y\":2,\"count\":2,\"type\":\"Normal\"},{\"x\":4,\"y\":3,\"count\":1,\"type\":\"Normal\"},{\"x\":4,\"y\":4,\"count\":2,\"type\":\"Normal\"},{\"x\":5,\"y\":0,\"count\":2,\"type\":\"Normal\"},{\"x\":5,\"y\":1,\"count\":2,\"type\":\"Normal\"},{\"x\":5,\"y\":2,\"count\":2,\"type\":\"Normal\"},{\"x\":5,\"y\":3,\"count\":2,\"type\":\"Normal\"},{\"x\":5,\"y\":4,\"count\":1,\"type\":\"Normal\"}]}",
+"strokes": "4,3;5,3;5,2;4,2;4,1;4,0;3,0;4,0;5,0;5,1;4,1;5,1",
+"solvable": false,
+"releaseRequired": false,
+"mustFinish": true
+},
+{
+"name": "walk6x7-7-ok",
+"stage": 0,
+"board": "{\"stageID\":0,\"width\":6,\"height\":7,\"startPoint\":{\"x\":3,\"y\":4},\"cells\":[{\"x\":0,\"y\":1,\"count\":1,\"type\":\"Normal\"},{\"x\":0,\"y\":2,\"count\":2,\"type\":\"Normal\"},{\"x\":0,\"y\":3,\"count\":2,\"type\":\"Normal\"},{\"x\":0,\"y\":4,\"count\":2,\"type\":\"Normal\"},{\"x\":0,\"y\":5,\"count\":2,\"type\":\"Normal\"},{\"x\":1,\"y\":1,\"count\":2,\"type\":\"Normal\"},{\"x\":1,\"y\":2,\"count\":2,\"type\":\"Normal\"},{\"x\":1,\"y\":4,\"count\":2,\"type\":\"Normal\"},{\"x\":1,\"y\":5,\"count\":2,\"type\":\"Normal\"},{\"x\":2,\"y\":0,\"count\":1,\"type\":\"Normal\"},{\"x\":2,\"y\":1,\"count\":2,\"type\":\"Normal\"},{\"x\":2,\"y\":2,\"count\":2,\"type\":\"Normal\"},{\"x\":2,\"y\":3,\"count\":2,\"type\":\"Normal\"},{\"x\":2,\"y\":4,\"count\":2,\"type\":\"Normal\"},{\"x\":2,\"y\":5,\"count\":1,\"type\":\"Normal\"},{\"x\":3,\"y\":3,\"count\":2,\"type\":\"Normal\"},{\"x\":3,\"y\":4,\"count\":2,\"type\":\"Normal\"},{\"x\":3,\"y\":5,\"count\":1,\"type\":\"Normal\"},{\"x\":4,\"y\":3,\"count\":1,\"type\":\"Normal\"},{\"x\":4,\"y\":4,\"count\":2,\"type\":\"Normal\"},{\"x\":4,\"y\":5,\"count\":2,\"type\":\"Normal\"},{\"x\":4,\"y\":6,\"count\":1,\"type\":\"Normal\"},{\"x\":5,\"y\":5,\"count\":1,\"type\":\"Normal\"},{\"x\":5,\"y\":6,\"count\":1,\"type\":\"Normal\"}]}",
+"strokes": "4,4;3,4;4,4;4,5;5,5;5,6;4,6;4,5;3,5;2,5;2,4",
+"solvable": true,
+"releaseRequired": false,
+"mustFinish": true
+},
+{
+"name": "walk6x7-8-ok",
+"stage": 0,
+"board": "{\"stageID\":0,\"width\":6,\"height\":7,\"startPoint\":{\"x\":3,\"y\":6},\"cells\":[{\"x\":0,\"y\":3,\"count\":1,\"type\":\"Normal\"},{\"x\":0,\"y\":4,\"count\":2,\"type\":\"Normal\"},{\"x\":0,\"y\":5,\"count\":2,\"type\":\"Normal\"},{\"x\":0,\"y\":6,\"count\":2,\"type\":\"Normal\"},{\"x\":1,\"y\":3,\"count\":2,\"type\":\"Normal\"},{\"x\":1,\"y\":4,\"count\":1,\"type\":\"Normal\"},{\"x\":1,\"y\":5,\"count\":1,\"type\":\"Normal\"},{\"x\":1,\"y\":6,\"count\":2,\"type\":\"Normal\"},{\"x\":2,\"y\":0,\"count\":1,\"type\":\"Normal\"},{\"x\":2,\"y\":3,\"count\":1,\"type\":\"Normal\"},{\"x\":2,\"y\":4,\"count\":1,\"type\":\"Normal\"},{\"x\":2,\"y\":5,\"count\":1,\"type\":\"Normal\"},{\"x\":3,\"y\":0,\"count\":1,\"type\":\"Normal\"},{\"x\":3,\"y\":3,\"count\":1,\"type\":\"Normal\"},{\"x\":3,\"y\":4,\"count\":1,\"type\":\"Normal\"},{\"x\":3,\"y\":5,\"count\":1,\"type\":\"Normal\"},{\"x\":3,\"y\":6,\"count\":2,\"type\":\"Normal\"},{\"x\":4,\"y\":0,\"count\":2,\"type\":\"Normal\"},{\"x\":4,\"y\":1,\"count\":1,\"type\":\"Normal\"},{\"x\":4,\"y\":2,\"count\":1,\"type\":\"Normal\"},{\"x\":4,\"y\":3,\"count\":2,\"type\":\"Normal\"},{\"x\":4,\"y\":6,\"count\":1,\"type\":\"Normal\"},{\"x\":5,\"y\":0,\"count\":1,\"type\":\"Normal\"},{\"x\":5,\"y\":1,\"count\":1,\"type\":\"Normal\"},{\"x\":5,\"y\":2,\"count\":1,\"type\":\"Normal\"},{\"x\":5,\"y\":3,\"count\":2,\"type\":\"Normal\"},{\"x\":5,\"y\":4,\"count\":2,\"type\":\"Normal\"},{\"x\":5,\"y\":5,\"count\":2,\"type\":\"Normal\"},{\"x\":5,\"y\":6,\"count\":1,\"type\":\"Normal\"}]}",
+"strokes": "4,6;3,6;3,5;2,5;1,5;1,6;0,6;1,6;0,6;0,5;0,4",
+"solvable": true,
+"releaseRequired": false,
+"mustFinish": true
+},
+{
+"name": "walk6x7-9-dead",
+"stage": 0,
+"board": "{\"stageID\":0,\"width\":6,\"height\":7,\"startPoint\":{\"x\":4,\"y\":3},\"cells\":[{\"x\":0,\"y\":0,\"count\":2,\"type\":\"Normal\"},{\"x\":0,\"y\":1,\"count\":2,\"type\":\"Normal\"},{\"x\":0,\"y\":2,\"count\":1,\"type\":\"Normal\"},{\"x\":0,\"y\":3,\"count\":1,\"type\":\"Normal\"},{\"x\":0,\"y\":4,\"count\":2,\"type\":\"Normal\"},{\"x\":0,\"y\":5,\"count\":1,\"type\":\"Normal\"},{\"x\":1,\"y\":0,\"count\":2,\"type\":\"Normal\"},{\"x\":1,\"y\":1,\"count\":2,\"type\":\"Normal\"},{\"x\":1,\"y\":2,\"count\":1,\"type\":\"Normal\"},{\"x\":1,\"y\":3,\"count\":2,\"type\":\"Normal\"},{\"x\":1,\"y\":4,\"count\":2,\"type\":\"Normal\"},{\"x\":1,\"y\":5,\"count\":1,\"type\":\"Normal\"},{\"x\":1,\"y\":6,\"count\":1,\"type\":\"Normal\"},{\"x\":2,\"y\":3,\"count\":1,\"type\":\"Normal\"},{\"x\":2,\"y\":4,\"count\":2,\"type\":\"Normal\"},{\"x\":2,\"y\":5,\"count\":2,\"type\":\"Normal\"},{\"x\":2,\"y\":6,\"count\":1,\"type\":\"Normal\"},{\"x\":3,\"y\":4,\"count\":2,\"type\":\"Normal\"},{\"x\":3,\"y\":5,\"count\":2,\"type\":\"Normal\"},{\"x\":4,\"y\":3,\"count\":1,\"type\":\"Normal\"},{\"x\":4,\"y\":4,\"count\":2,\"type\":\"Normal\"},{\"x\":4,\"y\":5,\"count\":2,\"type\":\"Normal\"},{\"x\":4,\"y\":6,\"count\":1,\"type\":\"Normal\"},{\"x\":5,\"y\":5,\"count\":2,\"type\":\"Normal\"},{\"x\":5,\"y\":6,\"count\":2,\"type\":\"Normal\"}]}",
+"strokes": "4,4;4,5;5,5;4,5",
+"solvable": false,
+"releaseRequired": false,
+"mustFinish": true
+},
+{
+"name": "walk6x7-10-ok",
+"stage": 0,
+"board": "{\"stageID\":0,\"width\":6,\"height\":7,\"startPoint\":{\"x\":1,\"y\":3},\"cells\":[{\"x\":0,\"y\":0,\"count\":1,\"type\":\"Normal\"},{\"x\":0,\"y\":1,\"count\":1,\"type\":\"Normal\"},{\"x\":0,\"y\":2,\"count\":1,\"type\":\"Normal\"},{\"x\":0,\"y\":3,\"count\":1,\"type\":\"Normal\"},{\"x\":0,\"y\":4,\"count\":2,\"type\":\"Normal\"},{\"x\":1,\"y\":0,\"count\":2,\"type\":\"Normal\"},{\"x\":1,\"y\":1,\"count\":2,\"type\":\"Normal\"},{\"x\":1,\"y\":3,\"count\":2,\"type\":\"Normal\"},{\"x\":1,\"y\":4,\"count\":2,\"type\":\"Normal\"},{\"x\":2,\"y\":0,\"count\":2,\"type\":\"Normal\"},{\"x\":2,\"y\":1,\"count\":2,\"type\":\"Normal\"},{\"x\":2,\"y\":3,\"count\":1,\"type\":\"Normal\"},{\"x\":3,\"y\":0,\"count\":2,\"type\":\"Normal\"},{\"x\":3,\"y\":1,\"count\":2,\"type\":\"Normal\"},{\"x\":3,\"y\":2,\"count\":1,\"type\":\"Normal\"},{\"x\":3,\"y\":3,\"count\":1,\"type\":\"Normal\"},{\"x\":4,\"y\":0,\"count\":2,\"type\":\"Normal\"},{\"x\":4,\"y\":1,\"count\":2,\"type\":\"Normal\"},{\"x\":4,\"y\":2,\"count\":1,\"type\":\"Normal\"},{\"x\":4,\"y\":3,\"count\":2,\"type\":\"Normal\"},{\"x\":4,\"y\":4,\"count\":1,\"type\":\"Normal\"},{\"x\":5,\"y\":0,\"count\":2,\"type\":\"Normal\"},{\"x\":5,\"y\":1,\"count\":2,\"type\":\"Normal\"},{\"x\":5,\"y\":2,\"count\":2,\"type\":\"Normal\"},{\"x\":5,\"y\":3,\"count\":1,\"type\":\"Normal\"}]}",
+"strokes": "2,3;1,3;1,4;0,4;1,4;0,4;0,3",
+"solvable": true,
+"releaseRequired": false,
+"mustFinish": true
+},
+{
+"name": "walk6x7-11-dead",
+"stage": 0,
+"board": "{\"stageID\":0,\"width\":6,\"height\":7,\"startPoint\":{\"x\":3,\"y\":4},\"cells\":[{\"x\":0,\"y\":0,\"count\":1,\"type\":\"Normal\"},{\"x\":0,\"y\":1,\"count\":2,\"type\":\"Normal\"},{\"x\":1,\"y\":0,\"count\":1,\"type\":\"Normal\"},{\"x\":1,\"y\":1,\"count\":2,\"type\":\"Normal\"},{\"x\":1,\"y\":2,\"count\":1,\"type\":\"Normal\"},{\"x\":1,\"y\":3,\"count\":1,\"type\":\"Normal\"},{\"x\":2,\"y\":0,\"count\":2,\"type\":\"Normal\"},{\"x\":2,\"y\":1,\"count\":2,\"type\":\"Normal\"},{\"x\":2,\"y\":2,\"count\":1,\"type\":\"Normal\"},{\"x\":2,\"y\":3,\"count\":1,\"type\":\"Normal\"},{\"x\":2,\"y\":4,\"count\":1,\"type\":\"Normal\"},{\"x\":2,\"y\":5,\"count\":1,\"type\":\"Normal\"},{\"x\":3,\"y\":0,\"count\":2,\"type\":\"Normal\"},{\"x\":3,\"y\":1,\"count\":2,\"type\":\"Normal\"},{\"x\":3,\"y\":2,\"count\":1,\"type\":\"Normal\"},{\"x\":3,\"y\":3,\"count\":1,\"type\":\"Normal\"},{\"x\":3,\"y\":4,\"count\":1,\"type\":\"Normal\"},{\"x\":3,\"y\":5,\"count\":1,\"type\":\"Normal\"},{\"x\":4,\"y\":0,\"count\":1,\"type\":\"Normal\"},{\"x\":4,\"y\":1,\"count\":2,\"type\":\"Normal\"},{\"x\":4,\"y\":2,\"count\":1,\"type\":\"Normal\"},{\"x\":4,\"y\":5,\"count\":2,\"type\":\"Normal\"},{\"x\":4,\"y\":6,\"count\":1,\"type\":\"Normal\"},{\"x\":5,\"y\":1,\"count\":2,\"type\":\"Normal\"},{\"x\":5,\"y\":2,\"count\":2,\"type\":\"Normal\"},{\"x\":5,\"y\":3,\"count\":2,\"type\":\"Normal\"},{\"x\":5,\"y\":4,\"count\":2,\"type\":\"Normal\"},{\"x\":5,\"y\":5,\"count\":1,\"type\":\"Normal\"}]}",
+"strokes": "3,3;2,3;1,3;1,2;1,1;1,0",
+"solvable": false,
+"releaseRequired": false,
+"mustFinish": true
+}
+]
+}
