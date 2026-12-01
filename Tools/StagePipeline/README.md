@@ -23,6 +23,7 @@ python3 -I Tools/StagePipeline/check_project.py --quick
 | `zsolve.c`, `zs_c.py` | 같은 알고리즘의 C 구현과 파이썬 래퍼(약 100배 빠름). `cc -O2 -o zsolve zsolve.c`로 빌드 |
 | `validate.py` | 출력 폴더 전체 검증(31개 항목). `python3 -I validate.py <폴더> [--jobs N] [--quick] [--no-ablation]` |
 | `mapping.csv` | 현재 1,000개 스테이지의 지표(챕터, 출처, 무작위 클리어 확률, 결정적 수, 해답 수, 상태 수 등) |
+| `hint_cases.py`, `hint_cases.json` | 게임 안의 힌트 탐색을 `zs.py`와 대조하는 사례(스테이지·임의 보드의 중간 상태와 "풀 수 있는가"). `python3 -I hint_cases.py`로 다시 만든다 |
 | `CONTENT_REPORT.md` | 이번 재구성 보고서(챕터 구성, 도입 일정, 제외한 스테이지, 검증 결과) |
 | `generator/` | 생성·배치 스크립트(참고용). 후보 풀(약 40MB)은 포함하지 않아 재실행하려면 `genpool.py`로 다시 만들어야 합니다 |
 
@@ -30,6 +31,7 @@ python3 -I Tools/StagePipeline/check_project.py --quick
 
 - 정적 검증: Unity 메뉴 `ZeroStep/Validate Stage Data` — 빌드 직전에 자동 실행되며 오류가 있으면 빌드가 멈춥니다.
 - 엔진 재생 검증: `Assets/Scripts/Editor/Tests/StageReplayTests.cs` — 실제 게임 코드로 1,000개 정답을 재생합니다.
+- 힌트 대조: `GameplayRegressionTests.HintSolverMatchesReferenceSolver` — `hint_cases.json`의 각 상태를 엔진에서 재현해 힌트 탐색 결과를 `zs.py`와 비교하고, 힌트를 끝까지 따라가 클리어되는지 확인합니다. 규칙이나 힌트 코드를 바꾸면 돌립니다(복제본에서 돌릴 때는 `ZEROSTEP_HINT_CASES`에 파일 경로를 줍니다).
 
 ```bash
 ZEROSTEP_SOLUTIONS=Assets/Resources/Stages/solutions.txt ZEROSTEP_STAGES=1-1000 \
