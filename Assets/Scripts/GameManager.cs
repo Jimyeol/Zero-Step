@@ -168,7 +168,6 @@ public partial class GameManager : MonoBehaviour
     private const string StageFailReasonUnreachableRemainingTiles = "unreachable_remaining_tiles";
     private const string StageFailReasonHiddenUntriggerable = "hidden_untriggerable";
     private const string StageFailReasonShortCircuitBlocked = "short_circuit_blocked";
-    private const string StageFailReasonTwinLinkUnsatisfiable = "twin_link_unsatisfiable";
     private const string StageFailReasonInvalidCurrentStart = "invalid_current_start";
     private const string StageFailReasonFixedKnotMissed = "fixed_knot_missed";
     private const int ManualRetryHeartPenaltyMoveThreshold = 2;
@@ -1757,11 +1756,8 @@ public partial class GameManager : MonoBehaviour
 
     private bool ValidateMoveRules(Tile last, Tile hit, int nextStepNumber, out FixedKnotTile fixedKnotHit)
     {
-        Tile previousTile = currentPath != null && currentPath.Count >= 2 ? currentPath[currentPath.Count - 2] : null;
-        var context = new TwinLinkLegalMoveContext
+        var context = new LegalMoveContext
         {
-            CandidateNextTile = hit,
-            PreviousTile = previousTile,
             NextStepNumber = nextStepNumber,
             Snapshot = null
         };
@@ -3224,10 +3220,8 @@ public partial class GameManager : MonoBehaviour
         if (state == null)
             return false;
 
-        var context = new TwinLinkLegalMoveContext
+        var context = new LegalMoveContext
         {
-            CandidateNextTile = candidate,
-            PreviousTile = state.Previous,
             NextStepNumber = state.NextStepNumber,
             Snapshot = null
         };
@@ -3396,13 +3390,12 @@ public partial class GameManager : MonoBehaviour
     private bool CanLegallyMoveWithKernel(
         Tile from,
         Tile to,
-        TwinLinkLegalMoveContext context,
+        LegalMoveContext context,
         Func<Tile, int> getRemainingCount,
         Func<Tile, bool> isLiveRemainingTile,
         out FixedKnotTile fixedKnotHit,
         out LegalMoveBlockReason blockReason,
-        bool ignoreFixedKnotOrder = false,
-        bool ignoreTwinLinkPartners = false)
+        bool ignoreFixedKnotOrder = false)
     {
         fixedKnotHit = to != null ? to.GetComponent<FixedKnotTile>() : null;
         blockReason = LegalMoveBlockReason.None;
@@ -3450,40 +3443,6 @@ public partial class GameManager : MonoBehaviour
         {
             blockReason = LegalMoveBlockReason.PortalNotLast;
             return false;
-        }
-
-        if (!ignoreTwinLinkPartners)
-        {
-            var twinLinkFrom = from.GetComponent<TwinLinkTile>();
-            if (twinLinkFrom != null && !CanConsumeTwinLinkPartnersForMoveKernel(twinLinkFrom, context.CandidateNextTile, context.PreviousTile, getRemainingCount))
-            {
-                blockReason = LegalMoveBlockReason.TwinLinkPartner;
-                return false;
-            }
-        }
-
-        return true;
-    }
-
-    private bool CanConsumeTwinLinkPartnersForMoveKernel(TwinLinkTile sourceTwinLink, Tile candidateNextTile, Tile previousTile, Func<Tile, int> getRemainingCount)
-    {
-        if (sourceTwinLink == null || getRemainingCount == null)
-            return true;
-
-        foreach (TwinLinkTile partner in sourceTwinLink.Partners)
-        {
-            if (partner == null)
-                continue;
-
-            Tile partnerTile = partner.GetComponent<Tile>();
-            if (partnerTile == null)
-                continue;
-
-            if (partnerTile == candidateNextTile || partnerTile == previousTile)
-                continue;
-
-            if (getRemainingCount(partnerTile) <= 0)
-                continue;
         }
 
         return true;
@@ -5219,7 +5178,6 @@ public partial class GameManager : MonoBehaviour
         UnreachableRemainingTiles,
         HiddenUntriggerable,
         ShortCircuitBlocked,
-        TwinLinkUnsatisfiable,
         InvalidCurrentStart
     }
 
@@ -5238,7 +5196,6 @@ public partial class GameManager : MonoBehaviour
         HiddenLocked,
         ShortCircuitBlocked,
         FixedKnotOrder,
-        TwinLinkPartner,
         PortalNotLast
     }
 
@@ -5270,10 +5227,8 @@ public partial class GameManager : MonoBehaviour
         }
     }
 
-    private struct TwinLinkLegalMoveContext
+    private struct LegalMoveContext
     {
-        public Tile CandidateNextTile;
-        public Tile PreviousTile;
         public int NextStepNumber;
         public BoardFailureSnapshot Snapshot;
 
@@ -5630,10 +5585,8 @@ public partial class GameManager : MonoBehaviour
         for (int i = 0; i < CrossBlastDx.Length; i++)
         {
             Tile candidate = GetTileAtGrid(from.X + CrossBlastDx[i], from.Y + CrossBlastDy[i]);
-            var context = new TwinLinkLegalMoveContext
+            var context = new LegalMoveContext
             {
-                CandidateNextTile = candidate,
-                PreviousTile = snapshot.PreviousTile,
                 NextStepNumber = snapshot.NextStepNumber,
                 Snapshot = snapshot
             };
@@ -5653,10 +5606,9 @@ public partial class GameManager : MonoBehaviour
     private bool CanLegallyMoveForFailureCheck(
         Tile from,
         Tile to,
-        TwinLinkLegalMoveContext context,
+        LegalMoveContext context,
         out LegalMoveBlockReason blockReason,
-        bool ignoreFixedKnotOrder = false,
-        bool ignoreTwinLinkPartners = false)
+        bool ignoreFixedKnotOrder = false)
     {
         BoardFailureSnapshot snapshot = context.Snapshot;
         if (snapshot == null)
@@ -5673,32 +5625,7 @@ public partial class GameManager : MonoBehaviour
             tile => IsLiveRemainingTile(tile, snapshot),
             out _,
             out blockReason,
-            ignoreFixedKnotOrder,
-            ignoreTwinLinkPartners);
-    }
-
-    private bool CanConsumeTwinLinkPartnersForFailure(TwinLinkTile sourceTwinLink, TwinLinkLegalMoveContext context)
-    {
-        if (sourceTwinLink == null || context.Snapshot == null)
-            return true;
-
-        foreach (TwinLinkTile partner in sourceTwinLink.Partners)
-        {
-            if (partner == null)
-                continue;
-
-            Tile partnerTile = partner.GetComponent<Tile>();
-            if (partnerTile == null)
-                continue;
-
-            if (partnerTile == context.CandidateNextTile || partnerTile == context.PreviousTile)
-                continue;
-
-            if (context.GetRemainingCount(partnerTile) <= 0)
-                continue;
-        }
-
-        return true;
+            ignoreFixedKnotOrder);
     }
 
     private HashSet<Tile> CollectReachableTiles(BoardFailureSnapshot snapshot)
@@ -5725,10 +5652,8 @@ public partial class GameManager : MonoBehaviour
             for (int i = 0; i < CrossBlastDx.Length; i++)
             {
                 Tile candidate = GetTileAtGrid(from.X + CrossBlastDx[i], from.Y + CrossBlastDy[i]);
-                var context = new TwinLinkLegalMoveContext
+                var context = new LegalMoveContext
                 {
-                    CandidateNextTile = candidate,
-                    PreviousTile = state.Previous,
                     NextStepNumber = snapshot.NextStepNumber,
                     Snapshot = snapshot
                 };
@@ -6029,10 +5954,8 @@ public partial class GameManager : MonoBehaviour
             if (candidate == null || candidate == targetTile)
                 continue;
 
-            var context = new TwinLinkLegalMoveContext
+            var context = new LegalMoveContext
             {
-                CandidateNextTile = candidate,
-                PreviousTile = null,
                 NextStepNumber = snapshot.NextStepNumber,
                 Snapshot = snapshot
             };
@@ -6072,15 +5995,13 @@ public partial class GameManager : MonoBehaviour
             if (candidate == null || candidate == target)
                 continue;
 
-            var context = new TwinLinkLegalMoveContext
+            var context = new LegalMoveContext
             {
-                CandidateNextTile = candidate,
-                PreviousTile = null,
                 NextStepNumber = snapshot.NextStepNumber,
                 Snapshot = snapshot
             };
 
-            if (CanLegallyMoveForFailureCheck(crossBlastTile, candidate, context, out _, true, true))
+            if (CanLegallyMoveForFailureCheck(crossBlastTile, candidate, context, out _, true))
                 return true;
         }
 
@@ -6110,15 +6031,13 @@ public partial class GameManager : MonoBehaviour
             return current;
         if (current == LegalMoveBlockReason.None || current == LegalMoveBlockReason.NullOrInactive)
             return candidate;
-        if (candidate == LegalMoveBlockReason.TwinLinkPartner || candidate == LegalMoveBlockReason.ShortCircuitBlocked)
+        if (candidate == LegalMoveBlockReason.ShortCircuitBlocked)
             return candidate;
         return current;
     }
 
     private BoardFailureReason ResolveNoLegalMoveReason(Tile currentTile, LegalMoveBlockReason blockReason)
     {
-        if (blockReason == LegalMoveBlockReason.TwinLinkPartner)
-            return BoardFailureReason.TwinLinkUnsatisfiable;
         if (blockReason == LegalMoveBlockReason.ShortCircuitBlocked || (currentTile != null && currentTile.GetComponent<ShortCircuitTile>() != null))
             return BoardFailureReason.ShortCircuitBlocked;
         return BoardFailureReason.NoLegalMove;
@@ -6127,12 +6046,6 @@ public partial class GameManager : MonoBehaviour
     private void PlayBoardFailureFocusEffect(BoardFailureReason reason, Tile focusTile)
     {
         Color focusColor = BoardFailureFocusColor(reason);
-        if (reason == BoardFailureReason.TwinLinkUnsatisfiable)
-        {
-            PlayTwinLinkGroupFailurePulse(focusTile, focusColor);
-            return;
-        }
-
         if (focusTile != null)
             focusTile.PlayFailureFocusPulse(focusColor, FailureFocusPulseCount);
         for (int i = 0; i < failureHighlightTiles.Count; i++)
@@ -6180,38 +6093,12 @@ public partial class GameManager : MonoBehaviour
             case BoardFailureReason.UnreachableRemainingTiles:
                 return new Color(1.35f, 0.8f, 0.25f, 1f);
             case BoardFailureReason.ShortCircuitBlocked:
-            case BoardFailureReason.TwinLinkUnsatisfiable:
                 return new Color(1.3f, 0.42f, 0.5f, 1f);
             case BoardFailureReason.InvalidCurrentStart:
                 return new Color(1.2f, 1.2f, 1.2f, 1f);
             case BoardFailureReason.NoLegalMove:
             default:
                 return new Color(1.2f, 0.45f, 0.75f, 1f);
-        }
-    }
-
-    private void PlayTwinLinkGroupFailurePulse(Tile focusTile, Color focusColor)
-    {
-        var sourceTwinLink = focusTile != null ? focusTile.GetComponent<TwinLinkTile>() : null;
-        if (sourceTwinLink == null || tiles == null)
-        {
-            if (focusTile != null)
-                focusTile.PlayFailureFocusPulse(focusColor, 2);
-            return;
-        }
-
-        for (int row = 0; row < stageHeight; row++)
-        {
-            for (int col = 0; col < stageWidth; col++)
-            {
-                Tile tile = tiles[row, col];
-                if (tile == null)
-                    continue;
-
-                var twinLink = tile.GetComponent<TwinLinkTile>();
-                if (twinLink != null && twinLink.LinkID == sourceTwinLink.LinkID)
-                    tile.PlayFailureFocusPulse(focusColor, 2);
-            }
         }
     }
 
@@ -6225,8 +6112,6 @@ public partial class GameManager : MonoBehaviour
                 return StageFailReasonHiddenUntriggerable;
             case BoardFailureReason.ShortCircuitBlocked:
                 return StageFailReasonShortCircuitBlocked;
-            case BoardFailureReason.TwinLinkUnsatisfiable:
-                return StageFailReasonTwinLinkUnsatisfiable;
             case BoardFailureReason.InvalidCurrentStart:
                 return StageFailReasonInvalidCurrentStart;
             case BoardFailureReason.NoLegalMove:
@@ -6254,8 +6139,6 @@ public partial class GameManager : MonoBehaviour
                 return "snackbar_gameover_hidden_untriggerable";
             case BoardFailureReason.ShortCircuitBlocked:
                 return "snackbar_gameover_short_circuit_blocked";
-            case BoardFailureReason.TwinLinkUnsatisfiable:
-                return "snackbar_gameover_twin_link_unsatisfiable";
             case BoardFailureReason.InvalidCurrentStart:
                 return "snackbar_gameover_invalid_current_start";
             case BoardFailureReason.NoLegalMove:
