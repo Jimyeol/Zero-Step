@@ -39,7 +39,7 @@ ZEROSTEP_SOLUTIONS=Assets/Resources/Stages/solutions.txt ZEROSTEP_STAGES=1-1000 
   -projectPath . -runTests -testPlatform EditMode -testFilter StageReplayTests -testResults replay.xml
 ```
 
-> 엔진 테스트는 에디터의 로컬 저장 데이터(진행도·설정)를 바꿉니다. 실행 전후로 저장 데이터를 백업·복원하세요.
+> 엔진 테스트는 끝나면 저장 데이터(저장 파일과 게임의 PlayerPrefs 키)를 스스로 되돌립니다(`Assets/Scripts/Editor/Tests/SaveSandbox.cs`). `VisualCaptureTests`만 예외로 PlayerPrefs를 모두 지우므로, 이 테스트를 돌릴 때는 실행 전후로 저장 데이터를 백업·복원하세요.
 
 ## 데이터 형식 요약
 

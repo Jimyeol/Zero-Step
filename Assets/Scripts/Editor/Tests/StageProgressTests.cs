@@ -9,11 +9,26 @@ using UnityEngine.TestTools;
 /// <summary>
 /// 진행 위치(frontier)·갈래 길·지도 이동·도전 목표 별을 실제 GameManager로 검증한다.
 /// 배치 모드: Unity -batchmode -nographics -runTests -testPlatform EditMode -testFilter StageProgressTests
-/// (별 기록·진행도를 바꾸므로 Tools/DevScripts/clone_run.sh처럼 저장 데이터를 되돌리는 러너로 돌린다)
+/// 별 기록·진행도를 바꾸지만, 테스트 뒤에 SaveSandbox가 저장 파일과 게임의 PlayerPrefs 키를 되돌린다.
 /// </summary>
 public class StageProgressTests
 {
     private const string ScenePath = "Assets/Scenes/SampleScene.unity";
+
+    // 에디터의 실제 저장 데이터(진행도·별·하트·엔딩 기록)를 테스트 뒤에 되돌린다.
+    [SetUp]
+    public void KeepSaveData()
+    {
+        SaveSandbox.Begin();
+    }
+
+    [TearDown]
+    public void RestoreSaveData()
+    {
+        // 플레이 모드 도중에 끊긴 테스트는 여기서 되돌려도 게임이 종료하며 다시 덮어쓴다. 그때는 적어 둔 원본을 두었다가 다음 테스트가 끝날 때 되돌린다.
+        if (!EditorApplication.isPlaying)
+            SaveSandbox.End();
+    }
 
     [UnityTest, Timeout(600000)]
     public IEnumerator FrontierWindowMapAndChallengeStars()
@@ -678,6 +693,82 @@ public class StageProgressTests
 
         yield return new ExitPlayMode();
         Assert.IsEmpty(failures, string.Join("\n", failures));
+    }
+
+    /// <summary>
+    /// 저장된 진행도가 범위를 벗어나 있어도(예전 버전이 남긴 값, 망가진 값) 앱을 켜면 올바른 판으로 시작해야 한다.
+    /// 판 번호가 틀리면 업적 기록에 남은 "하던 판"으로 되살리고, 그것도 없으면 처음 판이다.
+    /// 진행 위치(frontier)가 틀리거나 지금 하는 판보다 한참 뒤처져 있으면 지금 하는 판에 맞춘다.
+    /// </summary>
+    [UnityTest, Timeout(600000)]
+    public IEnumerator OutOfRangeSavedProgressStartsOnAValidStage()
+    {
+        // 플레이 모드에 들어갈 때마다 도메인이 새로 올라오므로 구간마다 값을 직접 적는다.
+
+        // 1) 판 번호와 진행 위치가 모두 범위 밖이고 되살릴 기록도 없다 → 처음 판.
+        if (EditorApplication.isPlaying)
+            yield return new ExitPlayMode();
+        WriteSavedProgress(5000, 9999, 0);
+        EditorSceneManager.OpenScene(ScenePath);
+        yield return new EnterPlayMode();
+        yield return Wait(2f);
+        AssertStartedOn("saved stage 5000, frontier 9999", 0, 0);
+        yield return new ExitPlayMode();
+
+        // 2) 판 번호가 0인데 업적 기록에 42판을 하던 흔적이 있다 → 42판으로 되살린다.
+        WriteSavedProgress(0, -7, 42);
+        EditorSceneManager.OpenScene(ScenePath);
+        yield return new EnterPlayMode();
+        yield return Wait(2f);
+        AssertStartedOn("saved stage 0, frontier -7, achievement record on stage 42", 42, 42);
+        yield return new ExitPlayMode();
+
+        // 3) 판 번호는 맞고 진행 위치만 범위 밖 → 지금 하는 판이 진행 위치가 된다.
+        WriteSavedProgress(37, 2000, 0);
+        EditorSceneManager.OpenScene(ScenePath);
+        yield return new EnterPlayMode();
+        yield return Wait(2f);
+        AssertStartedOn("saved stage 37, frontier 2000", 37, 37);
+        yield return new ExitPlayMode();
+
+        // 4) 진행 위치가 지금 하는 판보다 한참 뒤 → 지금 하는 판이 잠겨 있지 않도록 맞춘다.
+        WriteSavedProgress(900, 3, 0);
+        EditorSceneManager.OpenScene(ScenePath);
+        yield return new EnterPlayMode();
+        yield return Wait(2f);
+        AssertStartedOn("saved stage 900, frontier 3", 900, 900);
+        yield return new ExitPlayMode();
+    }
+
+    /// <summary>앱을 켜기 전의 저장 상태를 만든다. stageInAchievementRecord가 0보다 크면 업적 기록에 "그 판을 하던 중"을 남긴다.</summary>
+    private static void WriteSavedProgress(int stage, int frontier, int stageInAchievementRecord)
+    {
+        // 엔딩을 본 저장이 남아 있으면 Start가 크레딧이나 1판으로 가서 저장된 판을 올리지 않는다.
+        FinalEndingProgressStore.ClearEndingProgress();
+        AchievementProgressStore.ClearProgress();
+        if (stageInAchievementRecord > 0)
+            AchievementProgressStore.RecordStageStarted(stageInAchievementRecord);
+        ES3.Save("StageProgress", stage);
+        ES3.Save("StageFrontier", frontier);
+    }
+
+    /// <summary>앱이 켜진 직후의 판과 진행 위치를 확인한다. expectedStage가 0이면 씬에 정해 둔 시작 판, expectedFrontier가 0이면 그 판과 같아야 한다.</summary>
+    private static void AssertStartedOn(string label, int expectedStage, int expectedFrontier)
+    {
+        var gm = Object.FindFirstObjectByType<GameManager>();
+        Assert.IsNotNull(gm, label + ": GameManager not found");
+        if (expectedStage <= 0)
+        {
+            System.Reflection.FieldInfo startStage = typeof(GameManager).GetField("startStageIndex", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
+            Assert.IsNotNull(startStage, "GameManager.startStageIndex not found");
+            expectedStage = (int)startStage.GetValue(gm);
+        }
+        if (expectedFrontier <= 0)
+            expectedFrontier = expectedStage;
+        Assert.AreEqual(expectedStage, gm.CurrentStageIndex, label + ": stage");
+        Assert.AreEqual(expectedFrontier, gm.StageFrontier, label + ": frontier");
+        Assert.IsTrue(gm.IsStageUnlocked(gm.CurrentStageIndex), label + ": the stage that opened is locked");
+        Assert.Greater(gm.AutomationTotalRemaining, 0, label + ": no board on screen");
     }
 
     private static IEnumerable<Vector2Int> NeighborsOf(Vector2Int c)

@@ -37,7 +37,7 @@ public static class StageStarsStore
         EnsureLoaded(1);
         int total = 0;
         for (int i = 0; i < cache.Length; i++)
-            total += (cache[i] - '0') & 3;
+            total += Decode(cache[i]) & 3;
         return total;
     }
 
@@ -52,7 +52,13 @@ public static class StageStarsStore
         if (stageIndex <= 0)
             return 0;
         EnsureLoaded(stageIndex);
-        int value = cache[stageIndex - 1] - '0';
+        return Decode(cache[stageIndex - 1]);
+    }
+
+    /// <summary>저장된 문자 하나를 값(0~7)으로 바꾼다. 알 수 없는 문자는 기록 없음(0)으로 본다.</summary>
+    private static int Decode(char slot)
+    {
+        int value = slot - '0';
         return value >= 0 && value <= 7 ? value : 0;
     }
 
