@@ -28,7 +28,8 @@ def block(sid, s, limit=2_500_000, norelease=False, bo_deadline=None, plainwin=F
         part = S.partners[i] or []
         row = [S.count0[i], TCODE[S.type[i]], sc, fko, S.color[i], S.hidden_bit[i], S.ign_bit[i],
                int(S.cb[i]), int(S.charge[i]), int(S.chargeable[i]), len(part)] + part
-        row += [len(S.nb[i])] + S.nb[i] + [len(S.enb[i])] + S.enb[i]
+        # zsolve reads movement and effect neighbours as two lists; without walls they are the same list
+        row += [len(S.nb[i])] + S.nb[i] + [len(S.nb[i])] + S.nb[i]
         out.append(' '.join(map(str, row)))
     out.append(str(len(S.dl)) + ''.join(f' {t} {K} {b.bit_length() - 1}' for t, K, b in S.dl))
     return '\n'.join(out) + '\n', S

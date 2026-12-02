@@ -55,7 +55,7 @@ def proposals(rng, s, walk, kinds, k=24):
                 elif q in grp: c['type'] = 'Hidden'; c['groupID'] = gname
             out.append(('IGN', s2))
     if 'WALL' in kinds:
-        unc = gen.all_edges(set(cm)) - gen.crossed_edges(walk) - zs.wall_edges(s)
+        unc = gen.all_edges(set(cm)) - gen.crossed_edges(walk) - gen.stage_walls(s)
         for p, c in cm.items():
             if c.get('type') == 'ShortCircuit':
                 d = WD[(c.get('direction') or 'Down').capitalize()]

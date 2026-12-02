@@ -1,15 +1,14 @@
-"""ZeroStep rules engine + reference (Python) solver, extended with Wall and Charge.
+"""ZeroStep rules engine + reference (Python) solver.
 
 Derived from the verified analysis solver, semantics unchanged for old mechanics:
 - Move: orthogonal step into a live neighbour (count>0; Hidden only when its group is triggered).
-  Walls (stage-level) remove the edge for PLAYER MOVEMENT only.
 - ShortCircuit: exits only toward its direction cell; cannot be entered from that cell (Up = y+1).
 - FixedKnot: first entry only when move number == targetOrder; after each step a FixedKnot with
   count>0, never entered and step >= targetOrder => game over.
 - Leave effects of A -> T: A-1; TwinLink partners (same linkID, count>0) -1 except T and the previous
-  tile of the current drag; CrossBlast: every orthogonal neighbour (count>0, walls ignored) -1 except T;
+  tile of the current drag; CrossBlast: every orthogonal neighbour (count>0) -1 except T;
   Charge: every orthogonal neighbour N != T with count>0 whose type is Normal/ShortCircuit/CrossBlast/
-  TwinLink/BlindCurtain/Blackout/Charge gains +1 (walls ignored, no chaining).
+  TwinLink/BlindCurtain/Blackout/Charge gains +1 (no chaining).
 - Enter effects: Igniter triggers its group; FixedKnot marked entered. Missed-FixedKnot check, then win:
   entered tile count==1 and total==1 (or the TwinLink-group variant present in GameManager.cs).
 - Finger release only matters for TwinLink 'previous tile' exclusion (modelled as an extra action).
@@ -17,12 +16,12 @@ Derived from the verified analysis solver, semantics unchanged for old mechanics
   every other tile (besides the Portal) is already 0. Entering it is the (phase) clear. A stage with a
   Portal has a second board in `phase2` (same format, no Portal) that is solved independently from its own
   startPoint; the stage is cleared when phase 2 is cleared. Boards with a Portal use only Normal tiles.
+- Walls were removed from the game. A stage that still has a `walls` field is rejected (ValueError).
 """
 import json, sys, time
 
 DIRS = [(1, 0), (-1, 0), (0, 1), (0, -1)]
 SC_DIR = {'UP': (0, 1), 'DOWN': (0, -1), 'RIGHT': (1, 0), 'LEFT': (-1, 0)}
-WALL_DIR = {'Up': (0, 1), 'Down': (0, -1), 'Left': (-1, 0), 'Right': (1, 0)}
 CHARGEABLE = {'Normal', 'ShortCircuit', 'CrossBlast', 'TwinLink', 'BlindCurtain', 'Blackout', 'Charge'}
 KNOWN = {'Normal', 'ShortCircuit', 'CrossBlast', 'FixedKnot', 'TwinLink', 'Igniter', 'Hidden',
          'BlindCurtain', 'Blackout', 'Charge', 'Portal'}
@@ -37,15 +36,10 @@ class Limit(Exception):
     pass
 
 
-def wall_edges(s):
-    """set of frozenset({a,b}) cell pairs separated by a wall."""
-    out = set()
-    for w in s.get('walls') or []:
-        d = WALL_DIR[w['dir']]
-        a = (w['x'], w['y'])
-        b = (a[0] + d[0], a[1] + d[1])
-        out.add(frozenset((a, b)))
-    return out
+def reject_walls(s):
+    """Walls were removed from the game (the stage validators reject them too): refuse to solve such a stage."""
+    if s.get('walls'):
+        raise ValueError('stage has a `walls` field: walls are no longer supported')
 
 
 class Stage:
@@ -54,6 +48,7 @@ class Stage:
         if isinstance(s, str):
             s = json.load(open(s))
         self.src = s
+        reject_walls(s)
         self.norelease = norelease
         self.w, self.h = s['width'], s['height']
         cells = [c for c in s['cells'] if c.get('count', 0) > 0]
@@ -66,13 +61,8 @@ class Stage:
         self.count0 = [c['count'] for c in cells]
         sp = (s['startPoint']['x'], s['startPoint']['y'])
         self.start = self.idx.get(sp, self.idx.get((0, 0)))
-        walls = wall_edges(s)
-        self.nb = []   # movement neighbours (walls respected)
-        self.enb = []  # effect neighbours (walls ignored)
-        for i, (x, y) in enumerate(self.pos):
-            e = [self.idx[(x + dx, y + dy)] for dx, dy in DIRS if (x + dx, y + dy) in self.idx]
-            self.enb.append(e)
-            self.nb.append([j for j in e if frozenset((self.pos[i], self.pos[j])) not in walls])
+        # orthogonal neighbours: the same list serves movement and the CrossBlast/Charge effects
+        self.nb = [[self.idx[(x + dx, y + dy)] for dx, dy in DIRS if (x + dx, y + dy) in self.idx] for x, y in self.pos]
         self.color = [(x + y) & 1 for x, y in self.pos]
         self.sc_exit = [None] * self.n
         for i, c in enumerate(cells):
@@ -156,11 +146,11 @@ class Stage:
                 if c[q] > 0:
                     c[q] -= 1
         if self.cb[cur]:
-            for m in self.enb[cur]:
+            for m in self.nb[cur]:
                 if m != n and c[m] > 0:
                     c[m] -= 1
         if self.charge[cur]:
-            for m in self.enb[cur]:
+            for m in self.nb[cur]:
                 if m != n and c[m] > 0 and self.chargeable[m]:
                     if c[m] >= 250:
                         raise OverflowError('charge overflow')
@@ -377,7 +367,7 @@ def replay(s, path, release_flags=None):
         t = c.get('type') or 'Normal'
         c['type'] = t if t in KNOWN else 'Normal'
     cnt = {p: c['count'] for p, c in cells.items()}
-    walls = wall_edges(s)
+    reject_walls(s)
     start = (s['startPoint']['x'], s['startPoint']['y'])
     if tuple(path[0]) != start:
         return {'ok': False, 'reason': 'path does not begin at startPoint'}
@@ -405,8 +395,6 @@ def replay(s, path, release_flags=None):
             return {'ok': False, 'reason': f'step {k}: target {nxt} not live'}
         if abs(nxt[0] - cur[0]) + abs(nxt[1] - cur[1]) != 1:
             return {'ok': False, 'reason': f'step {k}: not adjacent'}
-        if frozenset((cur, nxt)) in walls:
-            return {'ok': False, 'reason': f'step {k}: wall between {cur} and {nxt}'}
         tc = cells[nxt]
         if tc['type'] == 'Hidden' and (tc.get('groupID') or 'default') not in triggered:
             return {'ok': False, 'reason': f'step {k}: hidden tile locked'}
