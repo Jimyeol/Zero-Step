@@ -179,8 +179,9 @@ public sealed class StageDataValidator : IPreprocessBuildWithReport
         else if (startCell.type == "Hidden")
             r.Errors.Add(p + "시작 칸이 Hidden");
 
-        var hiddenGroups = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        var igniterTargets = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        // 실게임은 groupID와 targetID를 글자 그대로 비교한다. 대소문자만 달라도 열리지 않으므로 여기서도 다른 이름으로 본다.
+        var hiddenGroups = new HashSet<string>(StringComparer.Ordinal);
+        var igniterTargets = new HashSet<string>(StringComparer.Ordinal);
         var twinGroups = new Dictionary<int, int>();
         foreach (CellData c in cells.Values)
         {

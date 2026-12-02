@@ -718,6 +718,135 @@ public class GameplayRegressionTests
         Assert.IsEmpty(failures, string.Join("\n", failures));
     }
 
+    /// <summary>
+    /// Igniter의 targetID와 Hidden의 groupID는 글자 그대로 같아야 열린다. targetID가 비었거나 대소문자만 다르면 실게임은
+    /// Hidden을 열지 않으므로, 힌트와 실패 판정도 "열 수 없다"로 봐야 한다(예전에는 빈 targetID를 default 그룹으로, 대소문자만 다른 이름을 같은 이름으로 봤다).
+    /// 보드: (0,0)=1 시작, (1,0)=2, (2,0)=1 Igniter, (1,1)=1 Hidden. Hidden이 열리면 (1,0)→(2,0)→(1,0)→(1,1)로 풀린다.
+    /// </summary>
+    [UnityTest, Timeout(600000)]
+    public IEnumerator IgniterTargetMustMatchHiddenGroupExactly()
+    {
+        if (!EditorApplication.isPlaying)
+        {
+            EditorSceneManager.OpenScene(ScenePath);
+            yield return new EnterPlayMode();
+        }
+        var session = new Session();
+        yield return FindGame(session);
+        GameManager gm = session.gm;
+        GameMainUIController ui = session.ui;
+        Assert.IsNotNull(gm);
+        var failures = new List<string>();
+
+        // 1) 이름이 같으면 열리고, 힌트가 나오며, 그대로 풀린다.
+        yield return LoadGroupBoard(gm, ui, "G1", "G1");
+        if (!gm.AutomationHintAvailableNow())
+            failures.Add($"same id: no hint (status {gm.AutomationHintSolverStatus})");
+        gm.AutomationBeginDrag();
+        foreach (Vector2Int cell in ParseCells("1,0;2,0;1,0;1,1"))
+        {
+            // 마지막 이동으로 클리어되면 경로가 바로 비워져 false가 나올 수 있으므로 클리어 여부로 구분한다.
+            if (!gm.AutomationStep(cell.x, cell.y) && !gm.AutomationStageCleared)
+            {
+                failures.Add($"same id: step to {cell} refused");
+                break;
+            }
+            yield return WaitQuiet(gm);
+        }
+        if (!gm.AutomationStageCleared)
+        {
+            gm.AutomationEndDrag();
+            failures.Add("same id: the board was not cleared");
+        }
+        yield return WaitRealtime(1.2f);
+
+        foreach (string[] ids in new[] { new[] { "empty targetID", "", "" }, new[] { "case differs", "g1", "G1" } })
+        {
+            string name = ids[0];
+
+            // 2) 실게임: Igniter를 밟아도 Hidden은 잠긴 채다. 힌트도 길을 찾으면 안 된다.
+            yield return LoadGroupBoard(gm, ui, ids[1], ids[2]);
+            if (gm.AutomationHintAvailableNow())
+                failures.Add($"{name}: the hint solver found a path although the Hidden tile can never be opened");
+            gm.AutomationBeginDrag();
+            foreach (Vector2Int cell in ParseCells("1,0;2,0;1,0"))
+            {
+                if (!gm.AutomationStep(cell.x, cell.y))
+                    failures.Add($"{name}: test setup: step to {cell} refused");
+                yield return WaitQuiet(gm);
+            }
+            if (gm.AutomationStep(1, 1))
+                failures.Add($"{name}: the game let the player enter the Hidden tile");
+            if (gm.AutomationGetCount(1, 1) != 1)
+                failures.Add($"{name}: the Hidden tile changed to {gm.AutomationGetCount(1, 1)}");
+            if (gm.AutomationIsDragging)
+                gm.AutomationEndDrag();
+
+            // 3) 실패 판정: Igniter가 아직 남아 있어도 이 Hidden은 열 수 없으므로, 한 칸 움직이고 손을 떼면 바로 실패다.
+            yield return LoadGroupBoard(gm, ui, ids[1], ids[2]);
+            gm.AutomationBeginDrag();
+            if (!gm.AutomationStep(1, 0))
+                failures.Add($"{name}: test setup: first step refused");
+            yield return WaitQuiet(gm);
+            gm.AutomationEndDrag();
+            bool gameOver = false;
+            float watch = Time.realtimeSinceStartup;
+            while (!gameOver && Time.realtimeSinceStartup - watch < 1.5f)
+            {
+                gameOver = gm.AutomationGameOverPlaying;
+                yield return null;
+            }
+            if (!gameOver)
+                failures.Add($"{name}: no game over after the first move although the Hidden tile can never be opened");
+        }
+
+        float overWait = Time.realtimeSinceStartup;
+        while (gm.AutomationGameOverPlaying && Time.realtimeSinceStartup - overWait < 10f)
+            yield return null;
+        yield return new ExitPlayMode();
+        Assert.IsEmpty(failures, string.Join("\n", failures));
+    }
+
+    /// <summary>스테이지 검증기도 같은 규칙으로 본다: 대소문자만 다른 그룹 이름은 "여는 Igniter 없음" 오류다.</summary>
+    [Test]
+    public void StageValidatorComparesGroupIdsExactly()
+    {
+        MethodInfo validate = typeof(StageDataValidator).GetMethod("ValidateStage", BindingFlags.Static | BindingFlags.NonPublic);
+        Assert.IsNotNull(validate, "StageDataValidator.ValidateStage not found");
+
+        var same = new StageDataValidator.Result();
+        validate.Invoke(null, new object[] { 0, GroupBoard("G1", "G1"), same, "" });
+        Assert.IsEmpty(same.Errors, "matching ids must validate: " + string.Join(" / ", same.Errors));
+
+        var differs = new StageDataValidator.Result();
+        validate.Invoke(null, new object[] { 0, GroupBoard("g1", "G1"), differs, "" });
+        Assert.IsTrue(differs.Errors.Exists(e => e.Contains("Hidden") && e.Contains("'G1'")),
+            "a Hidden group whose Igniter differs only by case must be an error, got: " + string.Join(" / ", differs.Errors));
+    }
+
+    /// <summary>(0,0)=1 시작, (1,0)=2, (2,0)=1 Igniter(targetID), (1,1)=1 Hidden(groupID).</summary>
+    private static StageData GroupBoard(string targetID, string groupID)
+    {
+        return JsonUtility.FromJson<StageData>(
+            "{\"stageID\":0,\"width\":3,\"height\":2,\"startPoint\":{\"x\":0,\"y\":0},\"cells\":[" +
+            "{\"x\":0,\"y\":0,\"count\":1,\"type\":\"Normal\"},{\"x\":1,\"y\":0,\"count\":2,\"type\":\"Normal\"}," +
+            "{\"x\":2,\"y\":0,\"count\":1,\"type\":\"Igniter\",\"targetID\":\"" + targetID + "\"}," +
+            "{\"x\":1,\"y\":1,\"count\":1,\"type\":\"Hidden\",\"groupID\":\"" + groupID + "\"}]}");
+    }
+
+    /// <summary>GroupBoard를 게임에 올린다. 앞선 실패 연출이 끝나기를 기다리고 하트를 채운다.</summary>
+    private static IEnumerator LoadGroupBoard(GameManager gm, GameMainUIController ui, string targetID, string groupID)
+    {
+        float wait = Time.realtimeSinceStartup;
+        while (gm.AutomationGameOverPlaying && Time.realtimeSinceStartup - wait < 10f)
+            yield return null;
+        Assert.IsTrue(gm.AutomationLoadBoard(GroupBoard(targetID, groupID)), "could not load the test board");
+        if (ui != null)
+            ui.ResetHeartsForNewStage();
+        yield return WaitRealtime(0.8f);
+        yield return WaitQuiet(gm);
+    }
+
     private sealed class Session
     {
         public GameManager gm;

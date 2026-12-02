@@ -41,7 +41,7 @@
 | `CrossBlast` | 십자폭발 타일 | 떠날 때 상하좌우 이웃 중 숫자가 남은 칸(들어가는 칸 제외, 직전 칸·잠긴 Hidden 포함)을 1씩 줄인다. |
 | `FixedKnot` | 순서 타일 | 처음 진입은 `targetOrder`번째 이동에서만 가능. 지나면 실패. 진입한 뒤에는 일반 타일. 시작점 거리와 `targetOrder`의 홀짝이 다르면 절대 진입할 수 없다. `isAbsolute`는 현재 판정에 쓰지 않는다. |
 | `TwinLink` | 짝꿍 타일 | 떠날 때 같은 `linkID`의 짝 칸들을 1씩 줄인다(들어가는 칸과, 현재 드래그의 직전 칸은 제외). 손을 떼면 직전 칸이 초기화된다. |
-| `Igniter` / `Hidden` | 켜기 타일 / 숨은 타일 | Igniter에 들어가는 순간 `targetID`와 같은 `groupID`의 Hidden이 즉시 열린다(등장 연출만 0.08초 간격으로 순서대로 보인다). 시작 칸이 Igniter면 시작과 동시에 열린다. 잠긴 Hidden은 들어갈 수 없지만 CrossBlast의 영향은 받는다. |
+| `Igniter` / `Hidden` | 켜기 타일 / 숨은 타일 | Igniter에 들어가는 순간 `targetID`와 같은 `groupID`의 Hidden이 즉시 열린다(등장 연출만 0.08초 간격으로 순서대로 보인다). 시작 칸이 Igniter면 시작과 동시에 열린다. 잠긴 Hidden은 들어갈 수 없지만 CrossBlast의 영향은 받는다. `targetID`와 `groupID`는 글자 그대로(대소문자 구분) 비교한다. `groupID`가 비면 `default` 그룹이고, `targetID`가 빈 Igniter는 아무것도 열지 않는다. |
 | `BlindCurtain` | 가림 타일 | 규칙은 일반 타일과 같고 자기 숫자만 `?`로 보인다. |
 | `Blackout` | 깜깜 타일 | 규칙은 일반 타일과 같다. 밟는 순간 이번 시도 동안 보드 전체 숫자가 `?`로 바뀐다. Blackout 칸 자신의 숫자는 처음부터 `?`로 보인다. |
 | `Charge` (신규) | 충전 타일 | 떠날 때 자기는 1 줄고, 상하좌우 이웃 중 숫자가 남은 칸(들어가는 칸 제외)을 1씩 늘린다. FixedKnot·Igniter·Hidden·Portal은 영향받지 않고, 0인 칸은 되살리지 않으며, 연쇄되지 않는다. |
@@ -61,7 +61,7 @@
 
 - `stage_1.json` ~ `stage_1000.json`, `stageID` = 파일 번호, 보드 최대 10×10(권장 가로 7·세로 8 이하).
 - 시작 칸에 타일이 있어야 하고 Hidden이면 안 된다.
-- Hidden 그룹마다 그 그룹을 여는 Igniter가 있어야 한다. TwinLink 그룹은 2칸 이상(검증기는 경고만 낸다).
+- Hidden 그룹마다 그 그룹을 여는 Igniter가 있어야 한다(이름이 글자 그대로 같아야 하고, `targetID`가 빈 Igniter는 오류다). TwinLink 그룹은 2칸 이상(검증기는 경고만 낸다).
 - Charge끼리는 붙일 수 없다(숫자가 줄지 않는 순환이 생긴다. 검증기 오류).
 - `Resources/Stages/solutions.txt`에 모든 스테이지의 검증된 정답이 있어야 한다.
   - 형식: `N|x,y;x,y;...|x,y;...` — `|`로 나뉜 구간이 손을 떼지 않는 한 번의 드래그이고, 각 구간의 첫 칸은 현재 위치다.
