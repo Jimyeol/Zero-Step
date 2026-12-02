@@ -201,7 +201,7 @@ public static class AchievementProgressStore
         data.totalRetries++;
         data.currentStageAttempts++;
         data.currentStageResetUsed = true;
-        data.currentClearStreak = 0;
+        // 리셋은 연속 클리어를 끊지 않는다(엔딩 통계와 같은 기준). "리셋 없이" 연속만 끊긴다.
         data.currentNoResetClearStreak = 0;
         data.currentStageStartUnix = now;
         EvaluateAchievements(data, now);
