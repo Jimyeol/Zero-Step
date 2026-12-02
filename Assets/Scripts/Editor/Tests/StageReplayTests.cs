@@ -25,6 +25,21 @@ public class StageReplayTests
     private const float StepRetrySeconds = 1.5f;
     private const float ClearWaitSeconds = 3f;
 
+    // 에디터의 실제 저장 데이터(진행도·별·하트·엔딩 기록)를 테스트 뒤에 되돌린다.
+    [SetUp]
+    public void KeepSaveData()
+    {
+        SaveSandbox.Begin();
+    }
+
+    [TearDown]
+    public void RestoreSaveData()
+    {
+        // 플레이 모드 도중에 끊긴 테스트는 여기서 되돌려도 게임이 종료하며 다시 덮어쓴다. 그때는 적어 둔 원본을 두었다가 다음 테스트가 끝날 때 되돌린다.
+        if (!EditorApplication.isPlaying)
+            SaveSandbox.End();
+    }
+
     [UnityTest, Timeout(14400000)]
     public IEnumerator ReplayStageSolutionsInEngine()
     {
