@@ -354,8 +354,18 @@ def make_stage(cells, start, counts, types=None, extra=None, walls=None, sid=0):
     return s
 
 
+WALL_DIR = {'Up': (0, 1), 'Down': (0, -1), 'Left': (-1, 0), 'Right': (1, 0)}
+
+
 def stage_walls(s):
-    return zs.wall_edges(s)
+    """Legacy (the original stage set had walls): set of frozenset({a, b}) cell pairs separated by a wall.
+    Walls were removed from the game, and zs.py refuses to solve a stage that still has them."""
+    out = set()
+    for w in s.get('walls') or []:
+        d = WALL_DIR[w['dir']]
+        a = (w['x'], w['y'])
+        out.add(frozenset((a, (a[0] + d[0], a[1] + d[1]))))
+    return out
 
 
 def stage_cells(s):

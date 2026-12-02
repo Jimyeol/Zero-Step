@@ -1,5 +1,5 @@
 """Canonical forms for duplicate detection (D4 symmetry)."""
-import zs
+import gen
 DIRV = {'UP': (0, 1), 'DOWN': (0, -1), 'RIGHT': (1, 0), 'LEFT': (-1, 0)}
 T8 = [(sw, sx, sy) for sw in (False, True) for sx in (1, -1) for sy in (1, -1)]
 def tf(p, t):
@@ -9,7 +9,7 @@ def tf(p, t):
 def canon(s, use_start=True, use_counts=True, use_types=True, use_walls=True):
     cells = [c for c in s['cells'] if c.get('count', 0) > 0]
     sp = (s['startPoint']['x'], s['startPoint']['y'])
-    walls = zs.wall_edges(s) if use_walls else set()
+    walls = gen.stage_walls(s) if use_walls else set()
     best = None
     for t in T8:
         pts = [tf((c['x'], c['y']), t) for c in cells]
