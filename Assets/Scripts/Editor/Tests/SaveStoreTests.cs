@@ -453,6 +453,48 @@ public class SaveStoreTests
     }
 
     [Test]
+    public void BothStores_AResetKeepsTheClearStreakAndAFailureBreaksIt()
+    {
+        // 1, 2판을 깬 뒤 3판은 리셋하고 깬다: 연속 클리어는 3으로 이어지고, "리셋 없이" 연속은 2에서 멈춘다.
+        foreach (int stage in new[] { 1, 2 })
+        {
+            FinalEndingProgressStore.RecordStageStarted(stage);
+            AchievementProgressStore.RecordStageStarted(stage);
+            FinalEndingProgressStore.RecordStageCleared(stage);
+            AchievementProgressStore.RecordStageCleared(stage);
+        }
+        FinalEndingProgressStore.RecordStageStarted(3);
+        AchievementProgressStore.RecordStageStarted(3);
+        FinalEndingProgressStore.RecordStageReset(3);
+        AchievementProgressStore.RecordStageReset(3);
+        FinalEndingProgressStore.RecordStageCleared(3);
+        AchievementProgressStore.RecordStageCleared(3);
+
+        AchievementProgressRecord[] records = AchievementProgressStore.GetAchievementRecords();
+        Assert.AreEqual(3, Find(records, AchievementProgressStore.ClearStreak10).progress, "achievements: a reset must not break the clear streak");
+        Assert.AreEqual(2, Find(records, AchievementProgressStore.NoResetClearStreak10).progress, "achievements: no-reset streak");
+        FinalEndingSnapshot snapshot = FinalEndingProgressStore.CreateFinalSnapshot();
+        Assert.AreEqual(3, snapshot.bestClearStreak, "ending statistics: clear streak");
+        Assert.AreEqual(2, snapshot.bestNoResetStreak, "ending statistics: no-reset streak");
+
+        // 4판은 한 번 실패하고 깬다: 연속 클리어가 끊겨 1부터 다시 세고, 최고 기록 3은 남는다.
+        FinalEndingProgressStore.RecordStageStarted(4);
+        AchievementProgressStore.RecordStageStarted(4);
+        FinalEndingProgressStore.RecordStageFailed(4);
+        AchievementProgressStore.RecordStageFailed(4);
+        FinalEndingProgressStore.RecordStageCleared(4);
+        AchievementProgressStore.RecordStageCleared(4);
+        // 5판을 이어서 깨도 연속은 2라서 최고 기록 3을 넘지 못한다.
+        FinalEndingProgressStore.RecordStageStarted(5);
+        AchievementProgressStore.RecordStageStarted(5);
+        FinalEndingProgressStore.RecordStageCleared(5);
+        AchievementProgressStore.RecordStageCleared(5);
+
+        Assert.AreEqual(3, Find(AchievementProgressStore.GetAchievementRecords(), AchievementProgressStore.ClearStreak10).progress, "achievements: a failure breaks the streak");
+        Assert.AreEqual(3, FinalEndingProgressStore.CreateFinalSnapshot().bestClearStreak, "ending statistics: a failure breaks the streak");
+    }
+
+    [Test]
     public void Stores_IgnoreInvalidStageNumbers()
     {
         foreach (int stage in new[] { 0, -1, int.MinValue })
