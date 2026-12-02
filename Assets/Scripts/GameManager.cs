@@ -285,8 +285,8 @@ public partial class GameManager : MonoBehaviour
     private readonly Dictionary<int, string> twinLinkAssignedLabels = new Dictionary<int, string>();
     private readonly List<Color> twinLinkAvailablePalette = new List<Color>();
     private int nextTwinLinkLabelIndex;
-    /// <summary>Hidden 타일: groupID별 그룹 (Igniter 트리거 시 활성화용).</summary>
-    private Dictionary<string, List<HiddenTile>> hiddenGroups = new Dictionary<string, List<HiddenTile>>();
+    /// <summary>Hidden 타일: groupID별 그룹 (Igniter 트리거 시 활성화용). 키는 글자 그대로 비교한다(대소문자 구분).</summary>
+    private Dictionary<string, List<HiddenTile>> hiddenGroups = new Dictionary<string, List<HiddenTile>>(StringComparer.Ordinal);
     /// <summary>CrossBlast/Hidden 릴레이처럼 보드 접근성이 지연 변경 중이면 실패 확정을 미룬다.</summary>
     private int pendingBoardMutationCount;
     private bool pendingBoardFailureRecheck;
@@ -2166,7 +2166,8 @@ public partial class GameManager : MonoBehaviour
         var igniter = steppedTile.GetComponent<IgniterTile>();
         if (igniter == null) return;
         List<HiddenTile> list = null;
-        if (string.IsNullOrEmpty(igniter.TargetID) || !hiddenGroups.TryGetValue(igniter.TargetID, out list) || list == null) return;
+        string targetID = GetIgniterTargetID(igniter);
+        if (targetID == null || !hiddenGroups.TryGetValue(targetID, out list) || list == null) return;
         Vector3 igniterPos = steppedTile.transform.position;
         list.Sort((a, b) =>
         {
@@ -4109,7 +4110,7 @@ public partial class GameManager : MonoBehaviour
         public readonly bool[] IsRemote;         // CrossBlast·TwinLink·Charge: 떨어진 칸의 숫자를 바꾸는 종류
         public readonly bool[] IsHidden;
         public readonly bool[] IsIgniter;
-        public readonly int[] IgniterTarget;     // Igniter가 여는 그룹 번호(대소문자 무시 기준), 아니면 -1
+        public readonly int[] IgniterTarget;     // Igniter가 여는 그룹 번호(targetID 글자 그대로 기준), 아니면 -1
         public readonly int[][] IgniterOpens;    // Igniter가 여는 Hidden 인덱스들
         public readonly int[][] HiddenOpeners;   // 이 Hidden을 열 수 있는 Igniter 인덱스들
         public readonly int[] FixedKnotIndices;
@@ -4162,7 +4163,7 @@ public partial class GameManager : MonoBehaviour
             }
             TileIndices = indices.ToArray();
 
-            var targetNumbers = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+            var targetNumbers = new Dictionary<string, int>(StringComparer.Ordinal);
             var fixedKnots = new List<int>();
             var hiddenOpeners = new Dictionary<int, List<int>>();
             var scratch = new List<int>(4);
@@ -4210,16 +4211,18 @@ public partial class GameManager : MonoBehaviour
                 if (igniter != null)
                 {
                     IsIgniter[index] = true;
+                    // 실게임과 같은 규칙: targetID가 빈 Igniter는 아무 그룹도 열지 않는다(그룹 번호만 따로 받는다).
                     string targetID = GetIgniterTargetID(igniter);
-                    if (!targetNumbers.TryGetValue(targetID, out int targetNumber))
+                    string targetKey = targetID ?? string.Empty;
+                    if (!targetNumbers.TryGetValue(targetKey, out int targetNumber))
                     {
                         targetNumber = targetNumbers.Count;
-                        targetNumbers[targetID] = targetNumber;
+                        targetNumbers[targetKey] = targetNumber;
                     }
                     IgniterTarget[index] = targetNumber;
 
                     scratch.Clear();
-                    if (owner.hiddenGroups != null && owner.hiddenGroups.TryGetValue(targetID, out List<HiddenTile> hiddenTiles) && hiddenTiles != null)
+                    if (targetID != null && owner.hiddenGroups != null && owner.hiddenGroups.TryGetValue(targetID, out List<HiddenTile> hiddenTiles) && hiddenTiles != null)
                     {
                         foreach (HiddenTile hidden in hiddenTiles)
                         {
@@ -5270,7 +5273,6 @@ public partial class GameManager : MonoBehaviour
         public readonly Tile PreviousTile;
         public readonly int NextStepNumber;
         public readonly List<Tile> AllTiles = new List<Tile>();
-        public readonly Dictionary<string, List<Tile>> IgniterTilesByTarget = new Dictionary<string, List<Tile>>(StringComparer.OrdinalIgnoreCase);
 
         private readonly Dictionary<Tile, int> remainingCounts = new Dictionary<Tile, int>();
         private readonly Dictionary<Tile, HiddenSnapshotState> hiddenStates = new Dictionary<Tile, HiddenSnapshotState>();
@@ -5304,10 +5306,6 @@ public partial class GameManager : MonoBehaviour
                         hiddenStates[tile] = state;
                         HasPendingHidden |= state == HiddenSnapshotState.Pending;
                     }
-
-                    var igniter = tile.GetComponent<IgniterTile>();
-                    if (igniter != null)
-                        AddTileByKey(IgniterTilesByTarget, ResolveIgniterTargetID(igniter), tile);
                 }
             }
         }
@@ -5337,26 +5335,6 @@ public partial class GameManager : MonoBehaviour
             if (hidden.IsActivated)
                 return HiddenSnapshotState.Pending;
             return HiddenSnapshotState.Locked;
-        }
-
-        private static string ResolveIgniterTargetID(IgniterTile igniter)
-        {
-            string id = igniter != null ? igniter.TargetID : "";
-            return string.IsNullOrEmpty(id) ? "default" : id;
-        }
-
-        private static void AddTileByKey(Dictionary<string, List<Tile>> map, string key, Tile tile)
-        {
-            if (map == null || tile == null)
-                return;
-
-            string safeKey = string.IsNullOrEmpty(key) ? "default" : key;
-            if (!map.TryGetValue(safeKey, out List<Tile> list))
-            {
-                list = new List<Tile>();
-                map[safeKey] = list;
-            }
-            list.Add(tile);
         }
     }
 
@@ -5715,7 +5693,7 @@ public partial class GameManager : MonoBehaviour
 
     private HashSet<string> CollectTriggerableHiddenGroups(BoardFailureSnapshot snapshot, HashSet<Tile> reachableTiles)
     {
-        HashSet<string> triggerableGroups = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        HashSet<string> triggerableGroups = new HashSet<string>(StringComparer.Ordinal);
         if (snapshot == null)
             return triggerableGroups;
 
@@ -5738,7 +5716,7 @@ public partial class GameManager : MonoBehaviour
                     continue;
 
                 string targetID = GetIgniterTargetID(igniter);
-                if (triggerableGroups.Add(targetID))
+                if (targetID != null && triggerableGroups.Add(targetID))
                     changed = true;
             }
 
@@ -5831,16 +5809,19 @@ public partial class GameManager : MonoBehaviour
         return triggerableGroups != null && triggerableGroups.Contains(GetHiddenGroupID(hidden));
     }
 
+    // Hidden 그룹 규칙은 실게임(TryTriggerIgniter)·힌트·실패 판정이 아래 두 함수를 같이 쓴다.
+    // groupID가 비면 "default" 그룹이다. targetID가 빈 Igniter는 아무 그룹도 열지 않는다. 둘은 글자 그대로(대소문자 구분) 비교한다.
     private static string GetHiddenGroupID(HiddenTile hidden)
     {
         string id = hidden != null ? hidden.GroupID : "";
         return string.IsNullOrEmpty(id) ? "default" : id;
     }
 
+    /// <summary>Igniter가 여는 Hidden 그룹의 키. targetID가 비어 있으면 null(여는 그룹이 없다).</summary>
     private static string GetIgniterTargetID(IgniterTile igniter)
     {
-        string id = igniter != null ? igniter.TargetID : "";
-        return string.IsNullOrEmpty(id) ? "default" : id;
+        string id = igniter != null ? igniter.TargetID : null;
+        return string.IsNullOrEmpty(id) ? null : id;
     }
 
     private bool TryFindUnreachableRemainingTile(BoardFailureSnapshot snapshot, HashSet<Tile> reachableTiles, out Tile unreachableTile)
@@ -5881,7 +5862,7 @@ public partial class GameManager : MonoBehaviour
         if (snapshot == null)
             return potentialReachable;
 
-        HashSet<string> groups = triggerableHiddenGroups ?? new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        HashSet<string> groups = triggerableHiddenGroups ?? new HashSet<string>(StringComparer.Ordinal);
         bool changed;
         do
         {
