@@ -3,6 +3,7 @@
 > 이 문서는 **실제 게임 코드(`GameManager.cs`)가 판정하는 규칙**을 기준으로 정리한 단일 기준 문서다.
 > 스테이지 생성·검증 도구(`Tools/StagePipeline`), 힌트 솔버, 스테이지 검증기(`StageDataValidator`)는 모두 이 규칙을 따라야 한다.
 > 규칙을 바꾸면 이 문서, 힌트 솔버(`TryApplyHintStep`), 실패 판정, 파이썬 솔버를 함께 고치고 `StageReplayTests`로 1,000개 스테이지를 다시 검증한다.
+> 특수 타일을 길게 누르면 뜨는 설명(`GameLocalization.cs`의 `tile_tip_*`, 종류 목록은 `TileTip.cs`)도 4절과 맞춰 고친다.
 > (`rule_check.md`, `rule_plan.md`는 과거 기록이며 이 문서와 다르면 이 문서가 우선한다.)
 
 ## 1. 기본 규칙

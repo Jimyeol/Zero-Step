@@ -283,6 +283,18 @@ public static class GameLocalization
                     { "banner_loading_test", "TEST AD LOADING..." },
                     { "banner_default", "BANNER" },
                     { "banner_load_failed", "AD LOAD FAILED" },
+                    // 특수 타일 길게 누르기 설명(TileTips). 타일 이름은 tutorial_*_title을 쓰고, 규칙은 Assets/rules/TILE_RULES.md와 맞춘다.
+                    { "tile_tip_hidden_name", "Hidden Tile" },
+                    { "tile_tip_short_circuit", "You can only leave toward the arrow. You can't enter this tile from the cell the arrow points to." },
+                    { "tile_tip_cross_blast", "Leaving this tile takes 1 from each neighbor up, down, left and right. The tile you move into is not hit." },
+                    { "tile_tip_fixed_knot", "You can first enter it only on its set move, and missing that move means failure. After you step on it, it works like a normal tile." },
+                    { "tile_tip_twin_link", "Leaving this tile also takes 1 from its buddy tiles with the same letter. The tile you move into and the one you just came from in this drag are skipped." },
+                    { "tile_tip_igniter", "Stepping on it reveals the linked hidden tiles so you can walk on them." },
+                    { "tile_tip_hidden", "This tile appeared when a switch-on tile was stepped on. Now it works like a normal tile." },
+                    { "tile_tip_blind_curtain", "Its number is covered by ?, but it still drops by 1 each time you leave it, like a normal tile." },
+                    { "tile_tip_blackout", "Stepping on it turns every number into ? for the rest of this try. Memorize the board first." },
+                    { "tile_tip_charge", "Leaving it takes 1 from this tile and adds 1 to each neighbor up, down, left and right. The tile you move into, tiles at 0, Order, Switch-On and Hidden tiles and the Portal don't change." },
+                    { "tile_tip_portal", "You can enter it only as your very last move, after every other tile is cleared. Entering it opens the phase 2 board." },
                     { "language_system", "System" }
                 }
             },
@@ -522,6 +534,18 @@ public static class GameLocalization
                     { "banner_loading_test", "테스트 광고 로딩 중..." },
                     { "banner_default", "배너" },
                     { "banner_load_failed", "광고 로드 실패" },
+                    // 특수 타일 길게 누르기 설명(TileTips). 타일 이름은 tutorial_*_title을 쓰고, 규칙은 Assets/rules/TILE_RULES.md와 맞춘다.
+                    { "tile_tip_hidden_name", "숨은 타일" },
+                    { "tile_tip_short_circuit", "화살표 쪽으로만 나갈 수 있어요. 화살표가 가리키는 칸에서는 이 타일로 들어올 수 없어요." },
+                    { "tile_tip_cross_blast", "이 타일을 떠나면 상하좌우 이웃 칸이 1씩 줄어요. 다음에 들어가는 칸은 줄지 않아요." },
+                    { "tile_tip_fixed_knot", "정해진 순서의 이동에서만 처음 들어갈 수 있고, 그 순서를 놓치면 실패해요. 한 번 밟은 뒤에는 일반 타일이 돼요." },
+                    { "tile_tip_twin_link", "이 타일을 떠나면 같은 글자의 짝꿍 타일도 1씩 줄어요. 들어가는 칸과 이번 드래그에서 바로 전에 지나온 칸은 줄지 않아요." },
+                    { "tile_tip_igniter", "밟는 순간 연결된 숨은 타일들이 나타나 밟을 수 있게 돼요." },
+                    { "tile_tip_hidden", "켜기 타일을 밟아서 나타난 칸이에요. 이제 일반 타일처럼 밟으면 돼요." },
+                    { "tile_tip_blind_curtain", "숫자가 ?로 가려져 있을 뿐, 일반 타일처럼 떠날 때마다 1씩 줄어요." },
+                    { "tile_tip_blackout", "밟는 순간 이번 시도 동안 모든 숫자가 ?로 바뀌어요. 밟기 전에 판을 기억해 두세요." },
+                    { "tile_tip_charge", "떠날 때 이 타일은 1 줄고, 상하좌우 이웃 칸은 1씩 늘어요. 들어가는 칸, 0인 칸, 순서·켜기·숨은 타일과 포탈은 늘지 않아요." },
+                    { "tile_tip_portal", "다른 칸을 모두 지운 뒤 마지막 이동으로만 들어갈 수 있어요. 들어가면 2페이즈 판이 나와요." },
                     { "language_system", "시스템" }
                 }
             },

@@ -916,6 +916,9 @@ public partial class GameManager : MonoBehaviour
         ProcessPendingBlockNoteQueue();
         UpdateSessionHeartRefillProgress(overlayOpen);
         UpdateFeverTimer(overlayOpen);
+        // 창이 열리거나 판이 끝나면 특수 타일 설명 말풍선을 닫는다(GameManager.TileTip.cs).
+        if (overlayOpen || stageCleared || isGameOverSequencePlaying || portalTransitioning)
+            CancelTileTipPress();
         if (stageCleared || isGameOverSequencePlaying || portalTransitioning)
             return;
 
@@ -1574,6 +1577,8 @@ public partial class GameManager : MonoBehaviour
             // 포탈 직후 화면이 옮겨 가는 동안에는 새 드래그를 시작하지 않는다(손가락 아래 판이 움직인다).
             if (portalCameraGliding)
                 return;
+            // 특수 타일 길게 누르기 판정은 드래그 시작과 별개로 지켜보기만 한다(시작 칸이 아닌 칸도 대상).
+            BeginTileTipPress(screenPoint);
             Tile hit = GetTileAtScreen(screenPoint);
             if (hit != currentStartTile || !CanEnterTile(hit))
                 return;
@@ -1671,6 +1676,9 @@ public partial class GameManager : MonoBehaviour
             }
         }
 
+        // 길게 누르기 말풍선: 드래그 처리 뒤에 본다(이웃 칸으로 옮겨 갔으면 닫는다). 손을 떼면 닫히고, 아래 손 떼기 처리는 예전 그대로다.
+        UpdateTileTipPress(screenPoint, pointerHeld, pointerUp);
+
         // 손 뗄 때는 항상 커밋(터치만 해도 하트비트·라인 갱신). 타일 추가는 pointerHeld일 때만 해서 터치만 할 때 DecreaseNumber 방지.
         if (pointerUp)
             ReleaseActiveDrag();
@@ -1714,6 +1722,10 @@ public partial class GameManager : MonoBehaviour
 
     private Vector2 GetPointerScreenPosition()
     {
+#if UNITY_EDITOR || DEVELOPMENT_BUILD
+        if (TryGetAutomationPointer(out Vector2 automationScreen, out _, out _, out _))
+            return automationScreen;
+#endif
         if (Mouse.current != null && Mouse.current.position.IsActuated())
             return Mouse.current.position.ReadValue();
         if (Touchscreen.current != null && Touchscreen.current.primaryTouch.press.isPressed)
@@ -1723,6 +1735,10 @@ public partial class GameManager : MonoBehaviour
 
     private bool IsPointerDown()
     {
+#if UNITY_EDITOR || DEVELOPMENT_BUILD
+        if (TryGetAutomationPointer(out _, out bool automationDown, out _, out _))
+            return automationDown;
+#endif
         if (Mouse.current != null && Mouse.current.leftButton.wasPressedThisFrame)
             return true;
         if (Touchscreen.current != null && Touchscreen.current.primaryTouch.press.wasPressedThisFrame)
@@ -1732,6 +1748,10 @@ public partial class GameManager : MonoBehaviour
 
     private bool IsPointerUp()
     {
+#if UNITY_EDITOR || DEVELOPMENT_BUILD
+        if (TryGetAutomationPointer(out _, out _, out _, out bool automationUp))
+            return automationUp;
+#endif
         if (Mouse.current != null && Mouse.current.leftButton.wasReleasedThisFrame)
             return true;
         if (Touchscreen.current != null && Touchscreen.current.primaryTouch.press.wasReleasedThisFrame)
@@ -1741,6 +1761,10 @@ public partial class GameManager : MonoBehaviour
 
     private bool IsPointerHeld()
     {
+#if UNITY_EDITOR || DEVELOPMENT_BUILD
+        if (TryGetAutomationPointer(out _, out _, out bool automationHeld, out _))
+            return automationHeld;
+#endif
         if (Mouse.current != null && Mouse.current.leftButton.isPressed)
             return true;
         if (Touchscreen.current != null && Touchscreen.current.primaryTouch.press.isPressed)
