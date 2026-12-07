@@ -389,6 +389,41 @@ public class VisualCaptureTests
             typeof(GameMainUIController).GetMethod("HideSettingPopup", flags)?.Invoke(ui, null);
         }
 
+        // ZEROSTEP_CAPTURE_HELP=1: 설정 도움말(이전/다음 내비게이션 포함) 및 주요 타일 애니메이션 단계별 캡처
+        if (Environment.GetEnvironmentVariable("ZEROSTEP_CAPTURE_HELP") == "1")
+        {
+            var flags = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic;
+            var openHelp = typeof(GameMainUIController).GetMethod("OpenHelpTutorialFromSettings", flags);
+            var nextHelp = typeof(GameMainUIController).GetMethod("ShowNextSettingsTutorial", flags);
+            var closeHelp = typeof(GameMainUIController).GetMethod("CloseTutorialPopup", flags);
+            var markSeen = typeof(GameMainUIController).GetMethod("MarkTutorialSeenInSettings", System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic);
+            string[] allIds =
+            {
+                "basic_stage_1", "tutorial_stage_21_short_circuit", "tutorial_stage_51_cross_blast",
+                "tutorial_stage_101_fixed_knot", "tutorial_stage_151_twin_link", "tutorial_stage_201_igniter",
+                "tutorial_stage_251_blind_curtain", "tutorial_stage_301_blackout", "tutorial_stage_401_charge",
+                "tutorial_stage_451_portal"
+            };
+            foreach (string id in allIds)
+                markSeen?.Invoke(null, new object[] { id });
+            gm.LoadStageImmediateForDebug(1);
+            yield return WaitRealtime(0.5f);
+            closeHelp?.Invoke(ui, null);
+            openHelp?.Invoke(ui, null);
+            for (int page = 0; page < allIds.Length; page++)
+            {
+                yield return WaitRealtime(1.8f);
+                CaptureBoth(cam, worldRt, uiRt, outDir, $"help_p{page:00}_a");
+                yield return WaitRealtime(1.6f);
+                CaptureBoth(cam, worldRt, uiRt, outDir, $"help_p{page:00}_b");
+                yield return WaitRealtime(1.5f);
+                CaptureBoth(cam, worldRt, uiRt, outDir, $"help_p{page:00}_c");
+                if (page < allIds.Length - 1)
+                    nextHelp?.Invoke(ui, null);
+            }
+            closeHelp?.Invoke(ui, null);
+        }
+
         // ZEROSTEP_CAPTURE_FEVER=1: 피버 보드 시작·진행·결과 화면
         if (Environment.GetEnvironmentVariable("ZEROSTEP_CAPTURE_FEVER") == "1")
         {

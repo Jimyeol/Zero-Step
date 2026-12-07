@@ -1218,6 +1218,12 @@ public class GameMainUIController : MonoBehaviour
     {
         StopStageSnackbarPlayback();
         StopTutorialAnimation();
+        if (clayTutorialSheet != null)
+        {
+            clayTutorialSheet.StopAnimations();
+            clayTutorialSheet.RemoveFromHierarchy();
+            clayTutorialSheet = null;
+        }
         StopIdleHintBonusBounce();
         ResetGameplayFeedbackPulseVisuals();
         StopFinalCreditsPlayback(resetVisuals: true);
@@ -4979,6 +4985,42 @@ public class GameMainUIController : MonoBehaviour
         ShowTutorialPopup(entry, ignoreDismissed: true, openedFromSettings: true);
     }
 
+    private ClayTutorialSheet clayTutorialSheet;
+
+    private ClayTutorialSheet.Data BuildClayTutorialData(HelpTutorialEntryData entry)
+    {
+        int pageIndex = 0;
+        int pageCount = 1;
+        if (activeTutorialOpenedFromSettings)
+        {
+            List<HelpTutorialEntryData> visible = GetSettingsHelpTutorialEntries();
+            pageCount = Mathf.Max(1, visible.Count);
+            int idx = GetHelpTutorialEntryIndex(entry, visible);
+            pageIndex = idx >= 0 ? idx : 0;
+        }
+
+        return new ClayTutorialSheet.Data
+        {
+            TutorialType = entry != null ? entry.tutorialType : TutorialTypeBasicPath,
+            StageIndex = entry != null ? entry.stageIndex : currentStageIndexForUI,
+            Title = ResolveTutorialTitle(entry),
+            Description = ResolveTutorialDescription(entry),
+            InstructionText = ResolveTutorialInstructionText(entry),
+            ConfirmText = ResolveTutorialCloseButtonText(entry),
+            OpenedFromSettings = activeTutorialOpenedFromSettings,
+            PageIndex = pageIndex,
+            PageCount = pageCount,
+            T = key => T(key),
+            OnClose = CloseTutorialPopup,
+            OnConfirm = CloseTutorialPopup,
+            OnPrevious = ShowPreviousSettingsTutorial,
+            OnNext = ShowNextSettingsTutorial,
+            OnClickSfx = () => PlayUIButtonSfx(UISfxKind.Click),
+            OnConfirmSfx = () => PlayUIButtonSfx(UISfxKind.Confirm),
+            OnCancelSfx = () => PlayUIButtonSfx(UISfxKind.Cancel)
+        };
+    }
+
     private void ShowTutorialPopup(HelpTutorialEntryData entry, bool ignoreDismissed, bool openedFromSettings)
     {
         if (entry == null)
@@ -4998,20 +5040,41 @@ public class GameMainUIController : MonoBehaviour
         if (tutorialOverlay != null)
             tutorialOverlay.style.display = DisplayStyle.Flex;
 
-        if (tutorialDialog != null)
+        if (VisualTheme.IsSoftClay && tutorialOverlay != null)
         {
-            tutorialDialog.style.opacity = 0f;
-            tutorialDialog.style.scale = new StyleScale(new Scale(new Vector3(0.94f, 0.94f, 1f)));
-            tutorialDialog.schedule.Execute(() =>
+            StopTutorialAnimation();
+            activeTutorialEntry = entry;
+            tutorialOverlay.AddToClassList("clay-keep");
+            tutorialOverlay.style.backgroundColor = new Color(0.22f, 0.19f, 0.16f, 0.52f);
+            if (tutorialDialog != null)
+                tutorialDialog.style.display = DisplayStyle.None;
+            if (clayTutorialSheet != null)
             {
-                if (!isTutorialPopupOpen)
-                    return;
-                tutorialDialog.style.opacity = 1f;
-                tutorialDialog.style.scale = new StyleScale(new Scale(Vector3.one));
-            }).StartingIn(14);
+                clayTutorialSheet.StopAnimations();
+                clayTutorialSheet.RemoveFromHierarchy();
+                clayTutorialSheet = null;
+            }
+            clayTutorialSheet = new ClayTutorialSheet(BuildClayTutorialData(entry));
+            tutorialOverlay.Add(clayTutorialSheet);
         }
+        else
+        {
+            if (tutorialDialog != null)
+            {
+                tutorialDialog.style.display = DisplayStyle.Flex;
+                tutorialDialog.style.opacity = 0f;
+                tutorialDialog.style.scale = new StyleScale(new Scale(new Vector3(0.94f, 0.94f, 1f)));
+                tutorialDialog.schedule.Execute(() =>
+                {
+                    if (!isTutorialPopupOpen)
+                        return;
+                    tutorialDialog.style.opacity = 1f;
+                    tutorialDialog.style.scale = new StyleScale(new Scale(Vector3.one));
+                }).StartingIn(14);
+            }
 
-        ApplyTutorialEntryToOpenPopup(entry);
+            ApplyTutorialEntryToOpenPopup(entry);
+        }
 
         FirebaseBootstrap.LogEvent("help_tutorial_open", new Dictionary<string, object>
         {
@@ -5027,6 +5090,12 @@ public class GameMainUIController : MonoBehaviour
             return;
 
         activeTutorialEntry = entry;
+        if (VisualTheme.IsSoftClay && clayTutorialSheet != null)
+        {
+            clayTutorialSheet.SetData(BuildClayTutorialData(entry), slideDirection: 0, animateOpen: false);
+            return;
+        }
+
         if (tutorialTitleLabel != null)
             tutorialTitleLabel.text = ResolveTutorialTitle(entry);
         ApplyTutorialDescriptionText(entry);
@@ -5060,7 +5129,15 @@ public class GameMainUIController : MonoBehaviour
         if (nextEntry == null)
             return;
 
-        ApplyTutorialEntryToOpenPopup(nextEntry);
+        if (VisualTheme.IsSoftClay && clayTutorialSheet != null)
+        {
+            activeTutorialEntry = nextEntry;
+            clayTutorialSheet.SetData(BuildClayTutorialData(nextEntry), slideDirection: offset >= 0 ? 1 : -1, animateOpen: false);
+        }
+        else
+        {
+            ApplyTutorialEntryToOpenPopup(nextEntry);
+        }
 
         FirebaseBootstrap.LogEvent(eventName, new Dictionary<string, object>
         {
@@ -5095,6 +5172,12 @@ public class GameMainUIController : MonoBehaviour
             MarkTutorialDismissed(tutorialId);
 
         StopTutorialAnimation();
+        if (clayTutorialSheet != null)
+        {
+            clayTutorialSheet.StopAnimations();
+            clayTutorialSheet.RemoveFromHierarchy();
+            clayTutorialSheet = null;
+        }
         isTutorialPopupOpen = false;
         SetBannerHiddenForOverlay(false);
         activeTutorialOpenedFromSettings = false;
@@ -7090,6 +7173,12 @@ public class GameMainUIController : MonoBehaviour
     {
         if (!isTutorialPopupOpen || activeTutorialEntry == null)
             return;
+
+        if (VisualTheme.IsSoftClay && clayTutorialSheet != null)
+        {
+            clayTutorialSheet.SetData(BuildClayTutorialData(activeTutorialEntry), slideDirection: 0, animateOpen: false);
+            return;
+        }
 
         if (tutorialTitleLabel != null)
             tutorialTitleLabel.text = ResolveTutorialTitle(activeTutorialEntry);
