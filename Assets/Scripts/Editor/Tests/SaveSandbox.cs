@@ -28,6 +28,11 @@ internal static class SaveSandbox
         "FinalEndingSnapshotJson",
         "FinalEndingJourneyStatsJson",
         "AchievementProgressJson",
+        // 저장 번호(SaveRecovery): 위 네 키의 ES3·PlayerPrefs 사본 중 어느 쪽이 새것인지 가린다
+        "FinalEndingStateSeq",
+        "FinalEndingSnapshotJsonSeq",
+        "FinalEndingJourneyStatsJsonSeq",
+        "AchievementProgressJsonSeq",
         // GameManager
         "StageProgress",
         "StageFrontier",

@@ -514,6 +514,241 @@ public class SaveStoreTests
         Assert.IsFalse(ES3.KeyExists(AchievementKey) || PlayerPrefs.HasKey(AchievementKey), "achievement progress must not be written");
     }
 
+    // ----------------------------------------------------------------------------------------------- 저장 복구
+    // 저장은 ES3 파일과 PlayerPrefs 두 곳에 있다. 한쪽이 없거나 깨지거나 뒤처져도 다른 쪽에서 되살린다.
+
+    private static string SeqKeyOf(string key) => key + "Seq";
+
+    private static string CorruptCopyPath => new ES3Settings().FullPath + ".corrupt";
+
+    /// <summary>저장 파일을 쓰레기 바이트로 채운다(Easy Save가 읽을 수 없는 파일).</summary>
+    private static void WriteGarbageSaveFile()
+    {
+        var random = new System.Random(12345);
+        var bytes = new byte[3000];
+        random.NextBytes(bytes);
+        bytes[0] = 0xFF; // JSON이 시작할 수 없는 첫 바이트
+        ES3.SaveRaw(bytes);
+    }
+
+    private static void ClearCorruptCopy()
+    {
+        if (System.IO.File.Exists(CorruptCopyPath))
+            System.IO.File.Delete(CorruptCopyPath);
+    }
+
+    private static void ClearStages(int from, int to)
+    {
+        for (int stage = from; stage <= to; stage++)
+        {
+            AchievementProgressStore.RecordStageStarted(stage);
+            AchievementProgressStore.RecordStageCleared(stage);
+        }
+    }
+
+    [Test]
+    public void Recovery_StarsReportTheFurthestRecordedStage()
+    {
+        Assert.AreEqual(0, StageStarsStore.HighestRecordedStage(), "no records");
+        StageStarsStore.Record(3, 1, false);
+        StageStarsStore.Record(17, 2, false);
+        StageStarsStore.Record(9, 3, true);
+        Assert.AreEqual(17, StageStarsStore.HighestRecordedStage());
+        SaveSandbox.ForgetStarsCache();
+        Assert.AreEqual(17, StageStarsStore.HighestRecordedStage(), "after a restart");
+    }
+
+    [Test]
+    public void Recovery_AchievementsReadThePlayerPrefsCopyWhenTheFileIsGone()
+    {
+        ClearStages(1, 3);
+        AchievementProgressStore.RecordStageStarted(4);
+        ES3.DeleteFile();
+
+        Assert.AreEqual(3, AchievementProgressStore.GetStatsSnapshot().HighestClearedStage);
+        Assert.AreEqual(4, AchievementProgressStore.GetSavedCurrentStageIndex(), "stage being played");
+        Assert.AreEqual(3, AchievementProgressStore.GetSavedHighestClearedStage());
+    }
+
+    [Test]
+    public void Recovery_AchievementsSkipAnUnparseableFileCopyAndHealIt()
+    {
+        ClearStages(1, 3);
+        ES3.Save(AchievementKey, "{{{ not json");
+
+        Assert.AreEqual(3, AchievementProgressStore.GetStatsSnapshot().HighestClearedStage, "the PlayerPrefs copy is used");
+        // 다음 저장이 두 곳을 모두 좋은 값으로 되돌린다. 빈 기록으로 덮어쓰지 않는다.
+        AchievementProgressStore.RecordStageCleared(4);
+        Assert.AreEqual(4, AchievementProgressStore.GetStatsSnapshot().HighestClearedStage);
+        Assert.DoesNotThrow(() => JsonUtility.FromJson<AchievementSnapshotProbe>(ES3.Load<string>(AchievementKey)), "file copy repaired");
+        Assert.AreEqual(4, JsonUtility.FromJson<AchievementSnapshotProbe>(ES3.Load<string>(AchievementKey)).highestClearedStage);
+        Assert.AreEqual(4, JsonUtility.FromJson<AchievementSnapshotProbe>(PlayerPrefs.GetString(AchievementKey)).highestClearedStage);
+    }
+
+    [Serializable]
+    private class AchievementSnapshotProbe
+    {
+        public int highestClearedStage;
+    }
+
+    [Test]
+    public void Recovery_AStaleFileCopyLosesToTheNewerPlayerPrefsCopy()
+    {
+        ClearStages(1, 2);
+        string oldValue = ES3.Load<string>(AchievementKey);
+        int oldSeq = ES3.Load<int>(SeqKeyOf(AchievementKey));
+        ClearStages(3, 3);
+        // ES3 쓰기가 실패해 파일에는 옛 값이 남은 상태를 만든다.
+        ES3.Save(AchievementKey, oldValue);
+        ES3.Save(SeqKeyOf(AchievementKey), oldSeq);
+
+        Assert.AreEqual(3, AchievementProgressStore.GetStatsSnapshot().HighestClearedStage, "the newer PlayerPrefs copy wins");
+    }
+
+    [Test]
+    public void Recovery_SavesWithoutASequenceReadTheFileFirstLikeBefore()
+    {
+        // 저장 번호가 생기기 전의 저장: 번호가 없다(0). 두 곳이 다르면 예전처럼 파일이 먼저다.
+        ClearStages(1, 2);
+        string fileValue = ES3.Load<string>(AchievementKey);
+        ClearStages(3, 3);
+        string prefsValue = PlayerPrefs.GetString(AchievementKey);
+        ES3.Save(AchievementKey, fileValue);
+        PlayerPrefs.SetString(AchievementKey, prefsValue);
+        ES3.DeleteKey(SeqKeyOf(AchievementKey));
+        PlayerPrefs.DeleteKey(SeqKeyOf(AchievementKey));
+
+        Assert.AreEqual(2, AchievementProgressStore.GetStatsSnapshot().HighestClearedStage, "no sequence: the file wins");
+
+        // 이어서 저장하면 번호가 1부터 붙는다.
+        AchievementProgressStore.RecordStageCleared(9);
+        Assert.AreEqual(9, AchievementProgressStore.GetStatsSnapshot().HighestClearedStage);
+        Assert.AreEqual(1, PlayerPrefs.GetInt(SeqKeyOf(AchievementKey), 0));
+        Assert.AreEqual(1, ES3.Load<int>(SeqKeyOf(AchievementKey)));
+    }
+
+    [Test]
+    public void Recovery_EndingStateStaleFileLosesAndAClearRemovesTheSequence()
+    {
+        FinalEndingProgressStore.SavePendingEndingResume(null);
+        int seq = ES3.Load<int>(SeqKeyOf(EndingStateKey));
+        FinalEndingProgressStore.MarkEndingCompletedReplayable();
+        ES3.Save(EndingStateKey, "pending_resume");
+        ES3.Save(SeqKeyOf(EndingStateKey), seq);
+        Assert.AreEqual(FinalEndingState.CompletedReplayable, FinalEndingProgressStore.LoadEndingState(), "stale file copy");
+
+        // 파일 쪽이 알아볼 수 없는 값이면 PlayerPrefs 쪽을 본다.
+        ES3.Save(EndingStateKey, "???");
+        ES3.Save(SeqKeyOf(EndingStateKey), 999);
+        Assert.AreEqual(FinalEndingState.CompletedReplayable, FinalEndingProgressStore.LoadEndingState(), "unknown value in the file copy");
+
+        FinalEndingProgressStore.ClearEndingProgress();
+        Assert.IsFalse(PlayerPrefs.HasKey(SeqKeyOf(EndingStateKey)) || ES3.KeyExists(SeqKeyOf(EndingStateKey)), "sequence removed with the value");
+        Assert.AreEqual(FinalEndingState.None, FinalEndingProgressStore.LoadEndingState());
+    }
+
+    [Test]
+    public void Recovery_JourneyStatsParseFailureUsesTheOtherCopyInsteadOfStartingEmpty()
+    {
+        FinalEndingProgressStore.RecordStageStarted(3);
+        FinalEndingProgressStore.RecordStageCleared(3);
+        string good = PlayerPrefs.GetString(JourneyKey);
+        ES3.Save(JourneyKey, "{{{ not json");
+
+        // 통계를 더 쌓아도 빈 통계에서 시작하지 않고, 두 곳이 모두 좋은 값으로 돌아온다.
+        FinalEndingProgressStore.RecordHeartDepleted();
+        FinalEndingSnapshot snapshot = FinalEndingProgressStore.CreateFinalSnapshot();
+        Assert.AreEqual(1, snapshot.firstTryClearCount, "the earlier first-try clear is kept");
+        Assert.AreEqual(1, snapshot.heartDepletedCount);
+        Assert.AreNotEqual(good, PlayerPrefs.GetString(JourneyKey), "the new stats were written");
+        Assert.IsFalse(PlayerPrefs.GetString(JourneyKey).Contains("\"firstTryClearCount\":0"), "not reset to defaults");
+        Assert.AreEqual(PlayerPrefs.GetString(JourneyKey), ES3.Load<string>(JourneyKey), "both copies are the same again");
+    }
+
+    [Test]
+    public void Recovery_EndingSnapshotFallsBackToThePlayerPrefsCopy()
+    {
+        FinalEndingProgressStore.SavePendingEndingResume(FinalEndingProgressStore.CreateFinalSnapshot());
+        Assert.IsNotNull(FinalEndingProgressStore.TryGetReplaySnapshot());
+        ES3.Save(EndingSnapshotKey, "{not json");
+        Assert.IsNotNull(FinalEndingProgressStore.TryGetReplaySnapshot(), "the PlayerPrefs copy is used");
+    }
+
+    [Test]
+    public void Recovery_GarbageSaveFileDoesNotStopTheStoresFromReadingOrWriting()
+    {
+        try
+        {
+            ClearStages(1, 5);
+            FinalEndingProgressStore.RecordStageStarted(2);
+            FinalEndingProgressStore.RecordStageCleared(2);
+            FinalEndingProgressStore.MarkEndingCompletedReplayable();
+            WriteGarbageSaveFile();
+
+            Assert.DoesNotThrow(() => AchievementProgressStore.GetStatsSnapshot());
+            Assert.AreEqual(5, AchievementProgressStore.GetStatsSnapshot().HighestClearedStage, "achievements from the PlayerPrefs copy");
+            Assert.AreEqual(FinalEndingState.CompletedReplayable, FinalEndingProgressStore.LoadEndingState(), "ending state from the PlayerPrefs copy");
+            Assert.AreEqual(1, FinalEndingProgressStore.CreateFinalSnapshot().firstTryClearCount, "journey stats from the PlayerPrefs copy");
+
+            // 쓰기도 다시 되고(망가진 파일은 치워진다), PlayerPrefs 사본은 그대로 이어진다.
+            AchievementProgressStore.RecordStageStarted(6);
+            AchievementProgressStore.RecordStageCleared(6);
+            Assert.AreEqual(6, AchievementProgressStore.GetStatsSnapshot().HighestClearedStage);
+            Assert.DoesNotThrow(() => ES3.GetKeys(), "the save file is readable again");
+            Assert.AreEqual(6, JsonUtility.FromJson<AchievementSnapshotProbe>(ES3.Load<string>(AchievementKey)).highestClearedStage, "the file copy was rewritten");
+            Assert.IsTrue(System.IO.File.Exists(CorruptCopyPath), "the damaged file is kept aside");
+        }
+        finally
+        {
+            ClearCorruptCopy();
+        }
+    }
+
+    [Test]
+    public void Recovery_RepairKeepsTheReadableValuesOfATruncatedFile()
+    {
+        try
+        {
+            // 쓰다가 끊긴 파일: 앞쪽 값은 읽을 수 있다.
+            string truncated = "{\n\t\"StageProgress\" : {\n\t\t\"__type\" : \"int\",\n\t\t\"value\" : 12\n\t},\n"
+                + "\t\"StageFrontier\" : {\n\t\t\"__type\" : \"int\",\n\t\t\"value\" : 14\n\t},\n"
+                + "\t\"AssistHintNextRechargeUnix\" : {\n\t\t\"__type\" : \"long\",\n\t\t\"value\" : 1796665477\n\t},\n"
+                + "\t\"HeartTip\" : {\n\t\t\"__type\" : \"bool\",\n\t\t\"value\" : true\n\t},\n"
+                + "\t\"AchievementProgressJson\" : {\n\t\t\"__type\" : \"string\",\n\t\t\"value\" : \"{\\\"currentStageIndex\\\":7,\\\"x";
+            ES3.SaveRaw(System.Text.Encoding.UTF8.GetBytes(truncated));
+            Assert.IsTrue(SaveRecovery.RepairEs3IfCorrupt());
+
+            Assert.AreEqual(12, ES3.Load<int>("StageProgress"));
+            Assert.AreEqual(14, ES3.Load<int>("StageFrontier"));
+            Assert.AreEqual(1796665477L, ES3.Load<long>("AssistHintNextRechargeUnix"), "long keeps its type");
+            Assert.IsTrue(ES3.Load<bool>("HeartTip"));
+            Assert.IsFalse(ES3.KeyExists("AchievementProgressJson"), "values inside a damaged string are not salvaged");
+            Assert.IsTrue(System.IO.File.Exists(CorruptCopyPath));
+            Assert.IsFalse(SaveRecovery.RepairEs3IfCorrupt(), "a repaired file is left alone");
+        }
+        finally
+        {
+            ClearCorruptCopy();
+        }
+    }
+
+    [Test]
+    public void Recovery_AHealthyFileIsNeverTouched()
+    {
+        // 업적 기록처럼 따옴표가 이스케이프된 문자열 값이 들어 있어도 정상으로 읽힌다.
+        ClearStages(1, 3);
+        ES3.Save("StageProgress", 4);
+        byte[] before = ES3.LoadRawBytes();
+        Assert.IsFalse(SaveRecovery.RepairEs3IfCorrupt());
+        CollectionAssert.AreEqual(before, ES3.LoadRawBytes());
+        Assert.IsFalse(System.IO.File.Exists(CorruptCopyPath));
+
+        // 파일이 없을 때도 아무 일 없다.
+        ES3.DeleteFile();
+        Assert.IsFalse(SaveRecovery.RepairEs3IfCorrupt());
+        Assert.IsFalse(ES3.FileExists());
+    }
+
     // ----------------------------------------------------------------------------------------------- 보조
 
     /// <summary>저장소가 쓰는 것과 같이 Easy Save 파일과 PlayerPrefs 양쪽에 값을 넣는다.</summary>
