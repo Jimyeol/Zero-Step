@@ -14,6 +14,21 @@ using UnityEngine.UIElements;
 /// </summary>
 public class UiPolishTests
 {
+    // 에디터의 실제 저장 데이터를 테스트 뒤에 되돌린다(다른 플레이 모드 테스트와 같은 짝).
+    [SetUp]
+    public void KeepSaveData()
+    {
+        SaveSandbox.Begin();
+        SaveSandbox.DismissScheduledTutorials();
+    }
+
+    [TearDown]
+    public void RestoreSaveData()
+    {
+        if (!EditorApplication.isPlaying)
+            SaveSandbox.End();
+    }
+
     [Test]
     public void FeverFrame_StaysInsideSafeArea()
     {

@@ -25,6 +25,7 @@ public class VisualCaptureTests
     public void KeepSaveData()
     {
         SaveSandbox.Begin();
+        SaveSandbox.DismissScheduledTutorials();
     }
 
     [TearDown]

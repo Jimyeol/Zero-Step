@@ -27,6 +27,7 @@ public class TileTipTests
     public void KeepSaveData()
     {
         SaveSandbox.Begin();
+        SaveSandbox.DismissScheduledTutorials();
     }
 
     [TearDown]

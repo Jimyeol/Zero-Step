@@ -19,6 +19,7 @@ public class UndoSnapshotTests
     public void KeepSaveData()
     {
         SaveSandbox.Begin();
+        SaveSandbox.DismissScheduledTutorials();
     }
 
     [TearDown]

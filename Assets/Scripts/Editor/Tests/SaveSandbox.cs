@@ -152,9 +152,45 @@ internal static class SaveSandbox
         foreach (string key in CollectPrefsKeys())
             PlayerPrefs.DeleteKey(key);
         PlayerPrefs.Save();
+        // 튜토리얼을 닫았다는 표시는 ES3에도 있고 게임은 ES3를 먼저 읽는다. 처음 하는 사람처럼 다시 뜨게 거기서도 지운다.
+        foreach (string id in ScheduledTutorialIds())
+        {
+            string key = TutorialDismissedPrefix + id;
+            try
+            {
+                if (ES3.KeyExists(key))
+                    ES3.DeleteKey(key);
+            }
+            catch (Exception e)
+            {
+                Debug.LogWarning($"[SaveSandbox] could not delete {key}: {e.Message}");
+            }
+        }
         ForgetStarsCache();
         ChapterBossStore.ResetCacheForTests();
         DailyChallengeStore.ResetCacheForTests();
+    }
+
+    /// <summary>
+    /// 판을 열 때 저절로 뜨는 튜토리얼을 모두 이미 닫은 것으로 적는다(End()가 되돌린다). 플레이 모드 테스트는 Begin() 다음에 부른다.
+    /// 부르지 않으면 결과가 개발자의 저장에 따라 달라진다: 빈 저장에서는 1판 튜토리얼이 드래그 도중 떠서 다음 이동을 막는다.
+    /// </summary>
+    public static void DismissScheduledTutorials()
+    {
+        foreach (string id in ScheduledTutorialIds())
+        {
+            string key = TutorialDismissedPrefix + id;
+            try
+            {
+                ES3.Save(key, true);
+            }
+            catch (Exception e)
+            {
+                Debug.LogWarning($"[SaveSandbox] could not save {key}: {e.Message}");
+            }
+            PlayerPrefs.SetInt(key, 1);
+        }
+        PlayerPrefs.Save();
     }
 
     /// <summary>
@@ -172,15 +208,26 @@ internal static class SaveSandbox
     private static List<string> CollectPrefsKeys()
     {
         var keys = new List<string>(FixedPrefsKeys);
+        foreach (string id in ScheduledTutorialIds())
+        {
+            keys.Add(TutorialDismissedPrefix + id);
+            keys.Add("TutorialSeenInSettings_" + id);
+        }
+        return keys;
+    }
+
+    private const string TutorialDismissedPrefix = "TutorialDismissed_";
+
+    /// <summary>튜토리얼 일정 파일에 있는 튜토리얼 id들.</summary>
+    private static List<string> ScheduledTutorialIds()
+    {
+        var ids = new List<string>();
         TextAsset schedule = Resources.Load<TextAsset>("Tutorials/help_tutorial_schedule");
         if (schedule != null)
         {
             foreach (Match match in Regex.Matches(schedule.text, "\"id\"\\s*:\\s*\"([^\"\\n]+)\""))
-            {
-                keys.Add("TutorialDismissed_" + match.Groups[1].Value);
-                keys.Add("TutorialSeenInSettings_" + match.Groups[1].Value);
-            }
+                ids.Add(match.Groups[1].Value);
         }
-        return keys;
+        return ids;
     }
 }

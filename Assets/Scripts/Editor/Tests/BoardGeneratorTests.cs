@@ -21,6 +21,7 @@ public class BoardGeneratorTests
     public void KeepSaveData()
     {
         SaveSandbox.Begin();
+        SaveSandbox.DismissScheduledTutorials();
     }
 
     [TearDown]

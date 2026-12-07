@@ -23,6 +23,7 @@ public class GameplayRegressionTests
     public void KeepSaveData()
     {
         SaveSandbox.Begin();
+        SaveSandbox.DismissScheduledTutorials();
     }
 
     [TearDown]
