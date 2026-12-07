@@ -26,6 +26,11 @@ public sealed class ClayZero : MonoBehaviour
     private float shakeStart = -10f;
     private bool placed;
 
+    private VisualTheme.ZeroExpression baseExpression = VisualTheme.ZeroExpression.Idle;
+    private VisualTheme.ZeroExpression overrideExpression = VisualTheme.ZeroExpression.Idle;
+    private float overrideExpressionUntil = -10f;
+    private VisualTheme.ZeroExpression appliedExpression = VisualTheme.ZeroExpression.Idle;
+
     public static ClayZero Create(Transform parent)
     {
         var go = new GameObject("ClayZero");
@@ -199,11 +204,45 @@ public sealed class ClayZero : MonoBehaviour
         return true;
     }
 
-    /// <summary>판을 깼을 때: 두 번 뛰어오르며 한 바퀴 돈다.</summary>
-    public void Cheer() => cheerStart = Time.unscaledTime;
+    /// <summary>평소/드래그 중 기본 표정을 바꾼다(예: Idle, Focus, Star).</summary>
+    public void SetBaseExpression(VisualTheme.ZeroExpression expression)
+    {
+        baseExpression = expression;
+    }
 
-    /// <summary>실패했을 때: 좌우로 고개를 젓는다.</summary>
-    public void Shake() => shakeStart = Time.unscaledTime;
+    /// <summary>일정 시간 동안 일시 표정(Shock, Sad, Happy 등)을 띄운다.</summary>
+    public void FlashExpression(VisualTheme.ZeroExpression expression, float duration = 1.1f)
+    {
+        overrideExpression = expression;
+        overrideExpressionUntil = Time.unscaledTime + Mathf.Max(0.1f, duration);
+    }
+
+    /// <summary>모든 표정 상태를 기본(Idle)으로 돌린다.</summary>
+    public void ResetExpression()
+    {
+        baseExpression = VisualTheme.ZeroExpression.Idle;
+        overrideExpression = VisualTheme.ZeroExpression.Idle;
+        overrideExpressionUntil = -10f;
+    }
+
+    /// <summary>판을 깼을 때: 두 번 뛰어오르며 한 바퀴 돌고 활짝 웃는다.</summary>
+    public void Cheer()
+    {
+        cheerStart = Time.unscaledTime;
+        FlashExpression(VisualTheme.ZeroExpression.Happy, 1.3f);
+    }
+
+    /// <summary>실패했을 때: 좌우로 고개를 젓고 울상을 짓는다.</summary>
+    public void Shake()
+    {
+        shakeStart = Time.unscaledTime;
+        FlashExpression(VisualTheme.ZeroExpression.Sad, 0.95f);
+    }
+
+    private VisualTheme.ZeroExpression ResolveActiveExpression(float now)
+    {
+        return now < overrideExpressionUntil ? overrideExpression : baseExpression;
+    }
 
     private void LateUpdate()
     {
@@ -276,14 +315,22 @@ public sealed class ClayZero : MonoBehaviour
         if (shake >= 0f && shake < 0.45f)
             position.x += Mathf.Sin(shake * 46f) * tileWidth * 0.05f * (1f - shake / 0.45f);
 
-        // 눈 깜빡임
+        // 표정 전환 및 눈 깜빡임
+        VisualTheme.ZeroExpression activeExpr = ResolveActiveExpression(now);
+        if (activeExpr != appliedExpression && face != null)
+        {
+            appliedExpression = activeExpr;
+            face.sprite = VisualTheme.ZeroFaceSpriteFor(activeExpr);
+        }
+
         if (now >= nextBlink)
         {
             blinkStart = now;
             nextBlink = now + Random.Range(2.4f, 4.6f);
         }
         float blink = (now - blinkStart) / 0.12f;
-        float eye = blink >= 0f && blink < 1f ? Mathf.Abs(blink * 2f - 1f) * 0.85f + 0.15f : 1f;
+        bool allowBlink = activeExpr == VisualTheme.ZeroExpression.Idle || activeExpr == VisualTheme.ZeroExpression.Focus;
+        float eye = allowBlink && blink >= 0f && blink < 1f ? Mathf.Abs(blink * 2f - 1f) * 0.85f + 0.15f : 1f;
 
         // 포탈에서 나왔을 때: 0에서 살짝 넘치게 커졌다가 제 크기로.
         float pop = (now - popStart) / 0.32f;

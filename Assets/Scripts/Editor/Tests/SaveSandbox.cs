@@ -22,6 +22,8 @@ internal static class SaveSandbox
     {
         // 저장소
         "ZeroStep.StageStars",
+        "ZeroStep.ChapterBossClaimed",
+        "ZeroStep.DailyChallenge",
         "FinalEndingState",
         "FinalEndingSnapshotJson",
         "FinalEndingJourneyStatsJson",
@@ -130,6 +132,8 @@ internal static class SaveSandbox
         }
         PlayerPrefs.Save();
         ForgetStarsCache();
+        ChapterBossStore.ResetCacheForTests();
+        DailyChallengeStore.ResetCacheForTests();
 
         SessionState.EraseString(Prefix + "keys");
         SessionState.EraseString(Prefix + "bytes");

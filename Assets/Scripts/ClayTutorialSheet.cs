@@ -584,6 +584,7 @@ public sealed class ClayTutorialSheet : VisualElement
     {
         var label = new Label(text ?? string.Empty) { pickingMode = PickingMode.Ignore };
         label.AddToClassList("clay-intro-text");
+        VisualTheme.ApplyClayFont(label, bold);
         label.style.fontSize = size;
         label.style.color = color;
         label.style.unityFontStyleAndWeight = bold ? FontStyle.Bold : FontStyle.Normal;

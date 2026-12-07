@@ -424,6 +424,80 @@ public class VisualCaptureTests
             closeHelp?.Invoke(ui, null);
         }
 
+        // ZEROSTEP_CAPTURE_QUALITY=1: 퀄리티 팩(챕터 팔레트, 보스 스테이지, 지도, 데일리 달력, 도감/트로피, 보스 클리어, 실패 스포트라이트) 시각 캡처
+        if (Environment.GetEnvironmentVariable("ZEROSTEP_CAPTURE_QUALITY") == "1")
+        {
+            gm.AutomationSetFrontier(120);
+            StageStarsStore.Clear();
+            for (int s = 1; s <= 19; s++)
+                StageStarsStore.Record(s, s % 3 == 0 ? 3 : 2, s % 2 == 0);
+            DailyChallengeStore.Clear();
+            DateTime today = DailyChallengeStore.Today;
+            DailyChallengeStore.RecordClear(today.AddDays(-2), 0, out _, out _, out _);
+            DailyChallengeStore.RecordClear(today.AddDays(-1), 0, out _, out _, out _);
+            DailyChallengeStore.RecordClear(today.AddDays(-1), 1, out _, out _, out _);
+            DailyChallengeStore.RecordClear(today.AddDays(-1), 2, out _, out _, out _);
+            DailyChallengeStore.RecordClear(today, 0, out _, out _, out _);
+
+            // 1. 챕터 1 보스 (Stage 20) + 챕터 2 (세이지) + 챕터 3 (노을) + 챕터 4 (라벤더)
+            int[] paletteStages = { 20, 21, 41, 61 };
+            foreach (int st in paletteStages)
+            {
+                gm.LoadStageImmediateForDebug(st);
+                yield return WaitRealtime(0.9f);
+                CloseTutorialIfOpen(ui);
+                yield return WaitRealtime(0.55f);
+                CaptureBoth(cam, worldRt, uiRt, outDir, $"q_stage{st}");
+            }
+
+            // 2. 스테이지 지도 (보스 왕관 + 데일리 버튼 + 트로피 버튼 + 연구소 버튼)
+            gm.LoadStageImmediateForDebug(20);
+            yield return WaitRealtime(0.6f);
+            CloseTutorialIfOpen(ui);
+            ui.OpenStageMap();
+            yield return WaitRealtime(0.45f);
+            CaptureBoth(cam, worldRt, uiRt, outDir, "q_stagemap");
+            ui.CloseStageMap();
+            yield return WaitRealtime(0.25f);
+
+            // 3. 데일리 챌린지 (오늘의 퍼즐 + 월간 도장판)
+            ui.OpenDailyChallengeSheet(today);
+            yield return WaitRealtime(0.45f);
+            CaptureBoth(cam, worldRt, uiRt, outDir, "q_daily");
+            ui.CloseDailyChallengeSheet();
+            yield return WaitRealtime(0.25f);
+
+            // 4. 도감 & 트로피 (탭 0: 통계·업적 / 탭 1: 타일 도감)
+            ui.OpenCollectionSheet(0);
+            yield return WaitRealtime(0.45f);
+            CaptureBoth(cam, worldRt, uiRt, outDir, "q_collection_stats");
+            ui.CloseCollectionSheet();
+            yield return WaitRealtime(0.25f);
+            ui.OpenCollectionSheet(1);
+            yield return WaitRealtime(0.45f);
+            CaptureBoth(cam, worldRt, uiRt, outDir, "q_collection_tiles");
+            ui.CloseCollectionSheet();
+            yield return WaitRealtime(0.25f);
+
+            // 5. 챕터 보스 모자이크 완성 클리어 카드
+            ui.ShowStageClearResult(3, true, true, StageChallengeKind.Flawless, true, chapterMosaicNumber: 1, rewardBadgeText: "__boss_hint__");
+            yield return WaitRealtime(0.85f);
+            CaptureBoth(cam, worldRt, uiRt, outDir, "q_boss_clear");
+            typeof(GameMainUIController).GetMethod("DismissClearCard", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)?.Invoke(ui, null);
+            yield return WaitRealtime(0.25f);
+
+            // 6. 실패 원인 스포트라이트 (강제 게임오버 직후 포착)
+            gm.LoadStageImmediateForDebug(20);
+            yield return WaitRealtime(0.6f);
+            CloseTutorialIfOpen(ui);
+            gm.AutomationForceGameOver();
+            yield return WaitRealtime(0.24f);
+            CaptureBoth(cam, worldRt, uiRt, outDir, "q_fail_spotlight");
+            float failWait = Time.realtimeSinceStartup;
+            while (gm.AutomationGameOverPlaying && Time.realtimeSinceStartup - failWait < 5f)
+                yield return null;
+        }
+
         // ZEROSTEP_CAPTURE_FEVER=1: 피버 보드 시작·진행·결과 화면
         if (Environment.GetEnvironmentVariable("ZEROSTEP_CAPTURE_FEVER") == "1")
         {

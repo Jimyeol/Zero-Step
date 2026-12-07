@@ -120,19 +120,49 @@ public class ProceduralGridBackground : MonoBehaviour
     // 구성이 끝난 뒤에는 EnsureSetup을 건너뛴다. 인스펙터 값 변경(OnValidate)이나 리소스 파괴 시에만 다시 돈다.
     private bool setupDirty = true;
 
+    // 챕터 팔레트 전환 및 소프트 클레이 부유 입자
+    private const int ClayMoteCount = 14;
+    private const int ClayMoteSortingOrder = -105;
+    private struct ClayMote
+    {
+        public Transform transform;
+        public SpriteRenderer renderer;
+        public float normX;
+        public float normY;
+        public float speedY;
+        public float swayAmp;
+        public float swayFreq;
+        public float phase;
+        public float spinSpeed;
+        public float sizeScale;
+        public float baseAlpha;
+    }
+
+    private Color currentClayPaperColor;
+    private Color targetClayPaperColor;
+    private bool clayColorInitialized;
+    private Transform clayMoteRoot;
+    private ClayMote[] clayMotes;
+    private Sprite clayDotSprite;
+    private Texture2D clayDotTexture;
+
     private void Awake()
     {
         ApplyVisualTheme();
         EnsureSetup();
     }
 
-    /// <summary>A2 소프트 클레이: 따뜻한 종이색 단색 배경. 격자 선·움직임·발광은 끈다.</summary>
+    /// <summary>A2 소프트 클레이: 챕터별 종이색 배경 + 은은한 종이 질감(grain) + 느린 부유 입자. 네온 격자·발광은 끈다.</summary>
     private void ApplyVisualTheme()
     {
         if (!VisualTheme.IsSoftClay)
             return;
-        basePlaneColor = VisualTheme.Paper;
-        Color line = VisualTheme.Paper;
+        Color paper = VisualTheme.ActivePaper;
+        basePlaneColor = paper;
+        currentClayPaperColor = paper;
+        targetClayPaperColor = paper;
+        clayColorInitialized = true;
+        Color line = paper;
         line.a = 0f;
         gridLineColor = line;
         glowIntensity = 0f;
@@ -142,8 +172,27 @@ public class ProceduralGridBackground : MonoBehaviour
 
     private void OnEnable()
     {
+        VisualTheme.OnThemeChanged += HandleVisualThemeChanged;
         EnsureSetup();
         ForceRefit();
+        HandleVisualThemeChanged();
+    }
+
+    private void OnDisable()
+    {
+        VisualTheme.OnThemeChanged -= HandleVisualThemeChanged;
+    }
+
+    private void HandleVisualThemeChanged()
+    {
+        if (!VisualTheme.IsSoftClay)
+            return;
+        targetClayPaperColor = VisualTheme.ActivePaper;
+        if (!clayColorInitialized)
+        {
+            currentClayPaperColor = targetClayPaperColor;
+            clayColorInitialized = true;
+        }
     }
 
     private void LateUpdate()
@@ -153,11 +202,13 @@ public class ProceduralGridBackground : MonoBehaviour
         else if (targetCamera == null)
             targetCamera = Camera.main; // 카메라가 나중에 생기는 경우
         RefitIfNeeded();
+        AdvanceClayThemeAndMotes();
         AdvanceGridMotion();
     }
 
     private void OnDestroy()
     {
+        VisualTheme.OnThemeChanged -= HandleVisualThemeChanged;
         ReleaseGeneratedResources();
     }
 
@@ -267,6 +318,9 @@ public class ProceduralGridBackground : MonoBehaviour
 
     private Texture2D CreateGridTexture()
     {
+        if (VisualTheme.IsSoftClay)
+            return CreatePaperGrainTexture();
+
         int cell = Mathf.Clamp(gridCellPixels, 4, Mathf.Max(16, gridTextureSize));
         int size = SnapTextureSizeToWholeCells(gridTextureSize, cell);
         int line = Mathf.Clamp(gridLinePixels, 1, cell);
@@ -299,6 +353,205 @@ public class ProceduralGridBackground : MonoBehaviour
         TextureRebuildCount++;
         LogRebuild("grid texture", TextureRebuildCount);
         return texture;
+    }
+
+    /// <summary>소프트 클레이 전용 타일형 종이 질감(아주 은은한 섬유·알갱이 패턴).</summary>
+    private Texture2D CreatePaperGrainTexture()
+    {
+        const int size = 128;
+        var texture = new Texture2D(size, size, TextureFormat.RGBA32, false)
+        {
+            name = "GeneratedClayPaperGrain",
+            wrapMode = TextureWrapMode.Repeat,
+            filterMode = FilterMode.Bilinear,
+            hideFlags = HideFlags.DontSave
+        };
+
+        var rng = new System.Random(20261207);
+        var pixels = new Color[size * size];
+        Color warmSpeck = new Color(0.28f, 0.24f, 0.20f, 1f);
+        Color lightSpeck = new Color(1f, 0.99f, 0.96f, 1f);
+        for (int y = 0; y < size; y++)
+        {
+            for (int x = 0; x < size; x++)
+            {
+                double n = rng.NextDouble();
+                if (n < 0.16)
+                {
+                    float a = (float)(0.018 + rng.NextDouble() * 0.022);
+                    pixels[y * size + x] = new Color(warmSpeck.r, warmSpeck.g, warmSpeck.b, a);
+                }
+                else if (n > 0.88)
+                {
+                    float a = (float)(0.016 + rng.NextDouble() * 0.020);
+                    pixels[y * size + x] = new Color(lightSpeck.r, lightSpeck.g, lightSpeck.b, a);
+                }
+                else
+                {
+                    pixels[y * size + x] = Color.clear;
+                }
+            }
+        }
+        // 은은한 종이 가로 섬유 14가닥
+        for (int s = 0; s < 14; s++)
+        {
+            int sy = rng.Next(size);
+            int sx = rng.Next(size);
+            int len = 6 + rng.Next(12);
+            float alpha = 0.024f;
+            for (int k = 0; k < len; k++)
+            {
+                int px = (sx + k) % size;
+                Color c = pixels[sy * size + px];
+                pixels[sy * size + px] = new Color(warmSpeck.r, warmSpeck.g, warmSpeck.b, Mathf.Max(c.a, alpha));
+            }
+        }
+
+        texture.SetPixels(pixels);
+        texture.Apply(false, true);
+        TextureRebuildCount++;
+        return texture;
+    }
+
+    private void EnsureClayMotes()
+    {
+        if (!VisualTheme.IsSoftClay || clayMotes != null)
+            return;
+
+        if (clayDotSprite == null)
+        {
+            const int s = 32;
+            clayDotTexture = new Texture2D(s, s, TextureFormat.RGBA32, false)
+            {
+                name = "ClayAmbientDot",
+                wrapMode = TextureWrapMode.Clamp,
+                filterMode = FilterMode.Bilinear,
+                hideFlags = HideFlags.DontSave
+            };
+            var px = new Color32[s * s];
+            float half = (s - 1) * 0.5f;
+            for (int y = 0; y < s; y++)
+            {
+                for (int x = 0; x < s; x++)
+                {
+                    float dx = (x - half) / half;
+                    float dy = (y - half) / half;
+                    float d = Mathf.Sqrt(dx * dx + dy * dy);
+                    float a = Mathf.Clamp01((1f - d) * 3.5f);
+                    px[y * s + x] = new Color32(255, 255, 255, (byte)(a * 255f));
+                }
+            }
+            clayDotTexture.SetPixels32(px);
+            clayDotTexture.Apply(false, true);
+            clayDotSprite = Sprite.Create(clayDotTexture, new Rect(0, 0, s, s), new Vector2(0.5f, 0.5f), 32f);
+            clayDotSprite.hideFlags = HideFlags.DontSave;
+        }
+
+        var rootGo = new GameObject("ClayAmbientMotes") { hideFlags = HideFlags.DontSave };
+        clayMoteRoot = rootGo.transform;
+        clayMoteRoot.SetParent(transform, false);
+
+        clayMotes = new ClayMote[ClayMoteCount];
+        var rng = new System.Random(4219);
+        Sprite tileSprite = VisualTheme.TileSprite;
+        for (int i = 0; i < ClayMoteCount; i++)
+        {
+            var go = new GameObject($"ClayMote_{i}") { hideFlags = HideFlags.DontSave };
+            go.transform.SetParent(clayMoteRoot, false);
+            var sr = go.AddComponent<SpriteRenderer>();
+            bool useSquare = (i % 3 == 0) && tileSprite != null;
+            sr.sprite = useSquare ? tileSprite : clayDotSprite;
+            sr.sortingLayerName = "Default";
+            sr.sortingOrder = ClayMoteSortingOrder;
+
+            clayMotes[i] = new ClayMote
+            {
+                transform = go.transform,
+                renderer = sr,
+                normX = (float)rng.NextDouble() * 2f - 1f,
+                normY = (float)rng.NextDouble() * 2f - 1f,
+                speedY = 0.014f + (float)rng.NextDouble() * 0.018f,
+                swayAmp = 0.025f + (float)rng.NextDouble() * 0.04f,
+                swayFreq = 0.25f + (float)rng.NextDouble() * 0.35f,
+                phase = (float)rng.NextDouble() * Mathf.PI * 2f,
+                spinSpeed = ((float)rng.NextDouble() * 2f - 1f) * 14f,
+                sizeScale = useSquare ? (0.045f + (float)rng.NextDouble() * 0.04f) : (0.09f + (float)rng.NextDouble() * 0.14f),
+                baseAlpha = 0.12f + (float)rng.NextDouble() * 0.09f,
+            };
+        }
+    }
+
+    private void AdvanceClayThemeAndMotes()
+    {
+        if (!VisualTheme.IsSoftClay)
+            return;
+
+        if (!clayColorInitialized)
+        {
+            currentClayPaperColor = VisualTheme.ActivePaper;
+            targetClayPaperColor = currentClayPaperColor;
+            clayColorInitialized = true;
+        }
+
+        // 챕터/보스 팔레트 배경색을 0.4초 내외로 부드럽게 전환한다.
+        float step = Mathf.Clamp01(Time.unscaledDeltaTime * 4.5f);
+        if (Mathf.Abs(currentClayPaperColor.r - targetClayPaperColor.r) > 0.001f
+            || Mathf.Abs(currentClayPaperColor.g - targetClayPaperColor.g) > 0.001f
+            || Mathf.Abs(currentClayPaperColor.b - targetClayPaperColor.b) > 0.001f)
+        {
+            currentClayPaperColor = Color.Lerp(currentClayPaperColor, targetClayPaperColor, step);
+        }
+        else
+        {
+            currentClayPaperColor = targetClayPaperColor;
+        }
+
+        basePlaneColor = currentClayPaperColor;
+        if (baseMaterial != null)
+            SetMaterialColor(baseMaterial, currentClayPaperColor);
+        if (targetCamera != null)
+            targetCamera.backgroundColor = currentClayPaperColor;
+
+        EnsureClayMotes();
+        if (clayMotes == null || targetCamera == null)
+            return;
+
+        float intensity = GameplayFeedback.Intensity;
+        bool visible = intensity > 0.01f;
+        if (clayMoteRoot != null && clayMoteRoot.gameObject.activeSelf != visible)
+            clayMoteRoot.gameObject.SetActive(visible);
+        if (!visible)
+            return;
+
+        float halfH = Mathf.Max(1f, targetCamera.orthographicSize);
+        float halfW = halfH * CalculateCameraAspect(targetCamera);
+        Color moteTint = VisualTheme.ActiveMoteColor;
+        float dt = Time.unscaledDeltaTime * Mathf.Lerp(0.45f, 1f, intensity);
+        float now = Time.unscaledTime;
+
+        for (int i = 0; i < clayMotes.Length; i++)
+        {
+            ref ClayMote m = ref clayMotes[i];
+            if (m.transform == null || m.renderer == null)
+                continue;
+            m.normY += m.speedY * dt;
+            if (m.normY > 1.15f)
+                m.normY = -1.15f;
+
+            float x = (m.normX + Mathf.Sin(now * m.swayFreq + m.phase) * m.swayAmp) * halfW;
+            float y = m.normY * halfH;
+            m.transform.localPosition = new Vector3(x, y, -0.05f);
+            m.transform.localRotation = Quaternion.Euler(0f, 0f, now * m.spinSpeed + m.phase * 57.3f);
+
+            float spriteW = m.renderer.sprite != null ? Mathf.Max(0.1f, m.renderer.sprite.bounds.size.x) : 1f;
+            float worldSize = halfW * m.sizeScale;
+            m.transform.localScale = Vector3.one * (worldSize / spriteW);
+
+            // 위아래 가장자리에서 자연스럽게 사라졌다 나타난다.
+            float edgeFade = Mathf.Clamp01(1f - Mathf.Abs(m.normY) * 0.85f);
+            float alpha = m.baseAlpha * edgeFade * Mathf.Lerp(0.6f, 1f, intensity);
+            m.renderer.color = new Color(moteTint.r, moteTint.g, moteTint.b, alpha);
+        }
     }
 
     private Texture2D CreateGlowTexture()
@@ -853,6 +1106,24 @@ public class ProceduralGridBackground : MonoBehaviour
         DestroyGeneratedTexture(ref glowTexture);
         DestroyGeneratedMesh(ref quadMesh);
         DestroyGeneratedMesh(ref gridMesh);
+        DestroyGeneratedTexture(ref clayDotTexture);
+        if (clayDotSprite != null)
+        {
+            if (Application.isPlaying)
+                Destroy(clayDotSprite);
+            else
+                DestroyImmediate(clayDotSprite);
+            clayDotSprite = null;
+        }
+        if (clayMoteRoot != null)
+        {
+            if (Application.isPlaying)
+                Destroy(clayMoteRoot.gameObject);
+            else
+                DestroyImmediate(clayMoteRoot.gameObject);
+            clayMoteRoot = null;
+        }
+        clayMotes = null;
     }
 
     private static void DestroyGeneratedMaterial(ref Material material)
