@@ -6675,6 +6675,7 @@ public partial class GameManager : MonoBehaviour
     private const int MaxUndoSnapshots = 256;
     private readonly List<UndoSnapshot> undoHistory = new List<UndoSnapshot>();
     private int lastUndoSnapshotStepCount = -1;
+    private readonly List<Tile> undoPendingDecreaseBuffer = new List<Tile>(8);
 
     public bool CanUndo =>
         !isDragging &&
@@ -6692,7 +6693,9 @@ public partial class GameManager : MonoBehaviour
 
     private void CaptureUndoSnapshotIfNeeded()
     {
-        if (tiles == null || stageCleared || isGameOverSequencePlaying || pendingBoardMutationCount > 0)
+        // 폭발·점등이 끝나길 기다리지 않는다. 기다리면 그 사이에 다음 칸으로 넘어간 이동의 스냅샷이 통째로 빠져
+        // 되돌리기 한 번에 두 칸이 돌아간다. 점등(Hidden)은 활성 여부가 바로 정해지고, 폭발의 감소만 뒤늦게 적용되므로 아래에서 미리 반영한다.
+        if (tiles == null || stageCleared || isGameOverSequencePlaying)
             return;
 
         int steps = GetTotalPathCount();
@@ -6740,6 +6743,27 @@ public partial class GameManager : MonoBehaviour
                     snapshot.FixedKnots[index] = fixedKnot.CaptureUndoState();
             }
         }
+
+        // 아직 적용 전인 십자 폭발 감소를 숫자에 미리 뺀다(폭발이 끝난 뒤의 상태를 기록).
+        undoPendingDecreaseBuffer.Clear();
+        for (int row = 0; row < stageHeight; row++)
+        {
+            for (int col = 0; col < stageWidth; col++)
+            {
+                Tile tile = tiles[row, col];
+                if (tile != null)
+                    tile.GetComponent<CrossBlastTile>()?.AppendPendingDecreaseTiles(undoPendingDecreaseBuffer);
+            }
+        }
+        foreach (Tile target in undoPendingDecreaseBuffer)
+        {
+            if (target == null || !target.IsActive || target.X < 0 || target.X >= stageWidth || target.Y < 0 || target.Y >= stageHeight)
+                continue;
+            int targetIndex = target.Y * stageWidth + target.X;
+            if (snapshot.Counts[targetIndex] > 0)
+                snapshot.Counts[targetIndex]--;
+        }
+        undoPendingDecreaseBuffer.Clear();
 
         // 되돌린 뒤 새로 움직이면 그 이후 기록은 버린다.
         for (int i = undoHistory.Count - 1; i >= 0 && undoHistory[i].StepCount >= steps; i--)
@@ -8999,6 +9023,9 @@ public partial class GameManager : MonoBehaviour
     public bool AutomationStageCleared => stageCleared;
     public bool AutomationGameOverPlaying => isGameOverSequencePlaying;
     public bool AutomationIsDragging => isDragging;
+    /// <summary>확정된 이동 수 + 지금 드래그 경로의 이동 수.</summary>
+    public int AutomationTotalPathCount => GetTotalPathCount();
+    public int AutomationCommittedSteps => totalStepsCommitted;
     public bool AutomationHasPendingMutations => pendingBoardMutationCount > 0;
     /// <summary>테스트용: 지금 판을 실패 처리한다(하트·연출·도움 장치 모두 실제 흐름 그대로).</summary>
     public bool AutomationForceGameOver(string reason = "automation") => BeginGameOverSequence(reason, currentStartTile);

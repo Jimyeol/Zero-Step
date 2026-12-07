@@ -85,6 +85,24 @@ public class CrossBlastTile : MonoBehaviour
         explosionRoutine = StartCoroutine(FlashAndDecreaseAdjacentRoutine(gameManager, affectedCount));
     }
 
+    /// <summary>
+    /// 아직 적용되지 않은(떠난 뒤 0.07초 안에 줄어들) 감소 대상을 into에 더한다.
+    /// 되돌리기 스냅샷이 폭발이 끝나길 기다리지 않고 "감소가 끝난 뒤의 숫자"를 미리 적어 두는 데 쓴다.
+    /// </summary>
+    public void AppendPendingDecreaseTiles(System.Collections.Generic.List<Tile> into)
+    {
+        if (into == null || !hasPendingBoardMutation)
+            return;
+
+        int count = Mathf.Min(pendingAffectedCount, affectedTilesBuffer.Length);
+        for (int i = 0; i < count; i++)
+        {
+            Tile target = affectedTilesBuffer[i];
+            if (target != null)
+                into.Add(target);
+        }
+    }
+
     public void ResetTransientVisualState()
     {
         if (explosionRoutine != null)
