@@ -3879,8 +3879,13 @@ public class GameMainUIController : MonoBehaviour
         return Math.Max(0L, nextRechargeUnix - GetUnixNowSeconds());
     }
 
+    /// <summary>테스트가 하트 대기·힌트/스킵 충전 타이머의 시계를 대신 넣는 자리. 평소에는 null이라 기기 시계를 쓴다.</summary>
+    public static Func<long> UnixNowOverrideForTests;
+
     private static long GetUnixNowSeconds()
     {
+        if (UnixNowOverrideForTests != null)
+            return UnixNowOverrideForTests();
         return DateTimeOffset.UtcNow.ToUnixTimeSeconds();
     }
 

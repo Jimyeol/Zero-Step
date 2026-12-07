@@ -146,6 +146,17 @@ internal static class SaveSandbox
         SessionState.EraseBool(Prefix + "active");
     }
 
+    /// <summary>게임이 쓰는 PlayerPrefs 키만 지운다(처음 켠 것처럼 시작하는 캡처용). 다른 키는 건드리지 않고, 끝나면 End()가 되돌린다.</summary>
+    public static void ClearGamePrefs()
+    {
+        foreach (string key in CollectPrefsKeys())
+            PlayerPrefs.DeleteKey(key);
+        PlayerPrefs.Save();
+        ForgetStarsCache();
+        ChapterBossStore.ResetCacheForTests();
+        DailyChallengeStore.ResetCacheForTests();
+    }
+
     /// <summary>
     /// 별 기록 저장소가 메모리에 들고 있는 값을 버리게 한다. 다음에 읽을 때 저장된 값을 다시 읽으므로,
     /// 테스트에서는 "앱을 껐다 켠 것"과 같다.

@@ -20,6 +20,20 @@ public class VisualCaptureTests
     private const int CaptureWidth = 1080;
     private const int CaptureHeight = 2340;
 
+    // 캡처가 에디터의 실제 저장을 바꾸거나 지우지 않도록 다른 테스트처럼 저장 내용을 적어 두었다가 되돌린다.
+    [SetUp]
+    public void KeepSaveData()
+    {
+        SaveSandbox.Begin();
+    }
+
+    [TearDown]
+    public void RestoreSaveData()
+    {
+        if (!EditorApplication.isPlaying)
+            SaveSandbox.End();
+    }
+
     [UnityTest, Timeout(600000)]
     public IEnumerator CaptureIntroFrames()
     {
@@ -88,9 +102,9 @@ public class VisualCaptureTests
         if (string.IsNullOrEmpty(outDir) || string.IsNullOrEmpty(stageList))
             Assert.Ignore("ZEROSTEP_CAPTURE_DIR / ZEROSTEP_CAPTURE_STAGES not set");
 
-        // ZEROSTEP_CAPTURE_FRESH=1: 처음 하는 사람처럼 튜토리얼이 다시 뜨게 저장값을 비운다(래퍼가 실행 후 복원).
+        // ZEROSTEP_CAPTURE_FRESH=1: 처음 하는 사람처럼 튜토리얼이 다시 뜨게 게임의 저장 키만 비운다(SaveSandbox가 끝나면 복원).
         if (!EditorApplication.isPlaying && Environment.GetEnvironmentVariable("ZEROSTEP_CAPTURE_FRESH") == "1")
-            PlayerPrefs.DeleteAll();
+            SaveSandbox.ClearGamePrefs();
 
         if (!EditorApplication.isPlaying)
         {
