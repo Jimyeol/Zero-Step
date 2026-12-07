@@ -1,9 +1,16 @@
 /* A2 "Soft Clay" theme overrides. Applied when the root has .theme-clay (VisualTheme.IsSoftClay).
    Only colours, borders and visibility change here; sizes still come from GameMainUI.uss layout rules. */
 
+/* ---- global clay font (NanumSquareRound OFL) ---- */
+.theme-clay {
+    -unity-font: resource("Fonts/ClayRoundKR");
+    -unity-font-definition: initial;
+}
+
 /* ---- top HUD ---- */
 .theme-clay .top-hud {
-    -unity-font-definition: url("project://database/Assets/TextMesh%20Pro/Fonts/LiberationSans.ttf?fileID=12800000&guid=e3265ab4bf004d28a9537516768c1c75&type=3#LiberationSans");
+    -unity-font: resource("Fonts/ClayRoundKR_Bold");
+    -unity-font-definition: initial;
 }
 .theme-clay .top-hud-backdrop,
 .theme-clay .top-stage-panel-glow,
@@ -109,7 +116,8 @@
 
 /* ---- clay intro ---- */
 .clay-intro-text {
-    -unity-font-definition: url("project://database/Assets/TextMesh%20Pro/Fonts/LiberationSans.ttf?fileID=12800000&guid=e3265ab4bf004d28a9537516768c1c75&type=3#LiberationSans");
+    -unity-font: resource("Fonts/ClayRoundKR_Bold");
+    -unity-font-definition: initial;
     -unity-font-style: bold;
 }
 

@@ -13,21 +13,40 @@ public sealed class ClayClearCard : VisualElement
     private const float StarStep = 0.13f;
     private const float StarPopDuration = 0.22f;
     private const float AutoHideAfter = 1.9f;
+    private const float BossAutoHideAfter = 2.8f;
     private const float FadeDuration = 0.18f;
+
+    private static readonly string[] MosaicDigits =
+    {
+        "111101101101111", "010110010010111", "111001111100111", "111001111001111", "101101111001001",
+        "111100111001111", "111100111101111", "111001001001001", "111101111101111", "111101111001111"
+    };
 
     private readonly VisualElement card;
     private readonly VisualElement starRow;
+    private readonly VisualElement mosaicPreview;
     private readonly Label titleLabel;
     private readonly Label subtitleLabel;
     private readonly Label tapLabel;
     private readonly int stars;
+    private readonly int chapterMosaicNumber;
+    private readonly float autoHideSeconds;
     private readonly float startTime;
     private float dismissTime = -1f;
     private IVisualElementScheduledItem ticker;
 
-    public ClayClearCard(string title, string subtitle, string tapHint, int stars, bool subtitleMuted = false)
+    public ClayClearCard(
+        string title,
+        string subtitle,
+        string tapHint,
+        int stars,
+        bool subtitleMuted = false,
+        int chapterMosaicNumber = 0,
+        string rewardBadgeText = null)
     {
         this.stars = Mathf.Clamp(stars, 0, 3);
+        this.chapterMosaicNumber = chapterMosaicNumber;
+        this.autoHideSeconds = chapterMosaicNumber > 0 || !string.IsNullOrEmpty(rewardBadgeText) ? BossAutoHideAfter : AutoHideAfter;
         startTime = Time.unscaledTime;
         pickingMode = PickingMode.Ignore;
         style.position = Position.Absolute;
@@ -37,36 +56,76 @@ public sealed class ClayClearCard : VisualElement
         style.bottom = 0f;
         style.alignItems = Align.Center;
         style.justifyContent = Justify.FlexStart;
-        style.paddingTop = Length.Percent(24);
+        style.paddingTop = Length.Percent(chapterMosaicNumber > 0 ? 18 : 24);
 
         card = new VisualElement { pickingMode = PickingMode.Ignore };
-        card.style.width = Length.Percent(66);
+        card.style.width = Length.Percent(chapterMosaicNumber > 0 ? 74 : 66);
         card.style.backgroundColor = Color.white;
         card.style.borderTopLeftRadius = 44f;
         card.style.borderTopRightRadius = 44f;
         card.style.borderBottomLeftRadius = 44f;
         card.style.borderBottomRightRadius = 44f;
-        card.style.paddingTop = 44f;
-        card.style.paddingBottom = 40f;
+        card.style.borderBottomWidth = 10f;
+        card.style.borderBottomColor = VisualTheme.ActivePaperShade;
+        card.style.paddingTop = 40f;
+        card.style.paddingBottom = 36f;
+        card.style.paddingLeft = 28f;
+        card.style.paddingRight = 28f;
         card.style.alignItems = Align.Center;
         Add(card);
 
-        titleLabel = MakeLabel(title, 72f, VisualTheme.Ink);
+        if (chapterMosaicNumber > 0)
+        {
+            var crownPill = new VisualElement { pickingMode = PickingMode.Ignore };
+            crownPill.style.backgroundColor = (Color)new Color32(0xFB, 0xEC, 0xD1, 0xFF);
+            crownPill.style.borderTopLeftRadius = crownPill.style.borderTopRightRadius = crownPill.style.borderBottomLeftRadius = crownPill.style.borderBottomRightRadius = 20f;
+            crownPill.style.paddingLeft = crownPill.style.paddingRight = 20f;
+            crownPill.style.paddingTop = crownPill.style.paddingBottom = 6f;
+            crownPill.style.marginBottom = 10f;
+            crownPill.Add(MakeLabel($"CHAPTER {chapterMosaicNumber}", 24f, new Color32(0xB5, 0x6B, 0x16, 0xFF), true));
+            card.Add(crownPill);
+        }
+
+        titleLabel = MakeLabel(title, chapterMosaicNumber > 0 ? 58f : 72f, VisualTheme.Ink, true);
         card.Add(titleLabel);
 
         starRow = new VisualElement { pickingMode = PickingMode.Ignore };
         starRow.style.width = 420f;
-        starRow.style.height = 130f;
-        starRow.style.marginTop = 18f;
+        starRow.style.height = 122f;
+        starRow.style.marginTop = 14f;
         starRow.generateVisualContent += DrawStars;
         card.Add(starRow);
 
-        subtitleLabel = MakeLabel(subtitle, 32f, subtitleMuted ? VisualTheme.InkSoft : VisualTheme.Accent);
+        if (chapterMosaicNumber > 0)
+        {
+            mosaicPreview = new VisualElement { pickingMode = PickingMode.Ignore };
+            mosaicPreview.style.width = 164f;
+            mosaicPreview.style.height = 196f;
+            mosaicPreview.style.marginTop = 10f;
+            mosaicPreview.style.marginBottom = 6f;
+            mosaicPreview.generateVisualContent += DrawChapterMosaic;
+            card.Add(mosaicPreview);
+        }
+
+        subtitleLabel = MakeLabel(subtitle, 30f, subtitleMuted ? VisualTheme.InkSoft : VisualTheme.ActiveAccent, true);
         subtitleLabel.style.marginTop = 10f;
+        subtitleLabel.style.whiteSpace = WhiteSpace.Normal;
         subtitleLabel.style.display = string.IsNullOrEmpty(subtitle) ? DisplayStyle.None : DisplayStyle.Flex;
         card.Add(subtitleLabel);
 
-        tapLabel = MakeLabel(tapHint, 26f, VisualTheme.InkSoft);
+        if (!string.IsNullOrEmpty(rewardBadgeText))
+        {
+            var rewardPill = new VisualElement { pickingMode = PickingMode.Ignore };
+            rewardPill.style.backgroundColor = VisualTheme.ActiveAccent;
+            rewardPill.style.borderTopLeftRadius = rewardPill.style.borderTopRightRadius = rewardPill.style.borderBottomLeftRadius = rewardPill.style.borderBottomRightRadius = 24f;
+            rewardPill.style.paddingLeft = rewardPill.style.paddingRight = 24f;
+            rewardPill.style.paddingTop = rewardPill.style.paddingBottom = 10f;
+            rewardPill.style.marginTop = 14f;
+            rewardPill.Add(MakeLabel(rewardBadgeText, 28f, Color.white, true));
+            card.Add(rewardPill);
+        }
+
+        tapLabel = MakeLabel(tapHint, 26f, VisualTheme.InkSoft, false);
         tapLabel.style.marginTop = 18f;
         tapLabel.style.unityFontStyleAndWeight = FontStyle.Normal;
         card.Add(tapLabel);
@@ -84,21 +143,22 @@ public sealed class ClayClearCard : VisualElement
             dismissTime = Time.unscaledTime;
     }
 
-    private static Label MakeLabel(string text, float size, Color color)
+    private static Label MakeLabel(string text, float size, Color color, bool bold = true)
     {
         var label = new Label(text) { pickingMode = PickingMode.Ignore };
         label.AddToClassList("clay-intro-text");
+        VisualTheme.ApplyClayFont(label, bold);
         label.style.fontSize = size;
         label.style.color = color;
         label.style.unityTextAlign = TextAnchor.MiddleCenter;
-        label.style.unityFontStyleAndWeight = FontStyle.Bold;
+        label.style.unityFontStyleAndWeight = bold ? FontStyle.Bold : FontStyle.Normal;
         return label;
     }
 
     private void Animate()
     {
         float t = Time.unscaledTime - startTime;
-        if (dismissTime < 0f && t > AutoHideAfter)
+        if (dismissTime < 0f && t > autoHideSeconds)
             dismissTime = Time.unscaledTime;
 
         // 카드: 작게 눌린 채 튀어나와 살짝 넘쳤다가 자리잡는다.
@@ -123,6 +183,60 @@ public sealed class ClayClearCard : VisualElement
         }
         style.opacity = alpha;
         starRow.MarkDirtyRepaint();
+        mosaicPreview?.MarkDirtyRepaint();
+    }
+
+    private void DrawChapterMosaic(MeshGenerationContext context)
+    {
+        Rect r = mosaicPreview.contentRect;
+        if (r.width <= 1f || chapterMosaicNumber <= 0)
+            return;
+        Painter2D p = context.painter2D;
+        int chapterIdx = chapterMosaicNumber - 1;
+        string digit = MosaicDigits[chapterMosaicNumber % 10];
+        Color mainColor = VisualTheme.LinkGroupColor(chapterIdx);
+        Color softColor = Color.Lerp(mainColor, Color.white, 0.72f);
+        float t = Time.unscaledTime - startTime;
+
+        const int cols = 4;
+        const int rows = 5;
+        float gap = 6f;
+        float cell = Mathf.Min((r.width - gap * (cols - 1)) / cols, (r.height - gap * (rows - 1)) / rows);
+        float ox = (r.width - (cols * cell + (cols - 1) * gap)) * 0.5f;
+        float oy = (r.height - (rows * cell + (rows - 1) * gap)) * 0.5f;
+
+        for (int i = 0; i < cols * rows; i++)
+        {
+            int col = i % cols;
+            int row = i / cols;
+            bool on = col < 3 && digit[row * 3 + col] == '1';
+            float pop = Mathf.Clamp01((t - (0.18f + i * 0.022f)) / 0.16f);
+            float scale = EaseOutBack(pop);
+            if (scale <= 0.02f)
+                continue;
+            float cx = ox + col * (cell + gap) + cell * 0.5f;
+            float cy = oy + row * (cell + gap) + cell * 0.5f;
+            float sz = cell * scale;
+            DrawRoundedRect(p, cx - sz * 0.5f, cy - sz * 0.5f, sz, sz, sz * 0.24f, on ? mainColor : softColor);
+        }
+    }
+
+    private static void DrawRoundedRect(Painter2D p, float x, float y, float w, float h, float r, Color fill)
+    {
+        r = Mathf.Min(r, Mathf.Min(w, h) * 0.5f);
+        p.fillColor = fill;
+        p.BeginPath();
+        p.MoveTo(new Vector2(x + r, y));
+        p.LineTo(new Vector2(x + w - r, y));
+        p.ArcTo(new Vector2(x + w, y), new Vector2(x + w, y + r), r);
+        p.LineTo(new Vector2(x + w, y + h - r));
+        p.ArcTo(new Vector2(x + w, y + h), new Vector2(x + w - r, y + h), r);
+        p.LineTo(new Vector2(x + r, y + h));
+        p.ArcTo(new Vector2(x, y + h), new Vector2(x, y + h - r), r);
+        p.LineTo(new Vector2(x, y + r));
+        p.ArcTo(new Vector2(x, y), new Vector2(x + r, y), r);
+        p.ClosePath();
+        p.Fill();
     }
 
     private void DrawStars(MeshGenerationContext context)

@@ -194,13 +194,14 @@ public partial class GameManager : MonoBehaviour
     [SerializeField] private float tileAppearInterval = 0.02f;
 
     // 실패 연출: "왜 졌는지 보여주고, 빠르게 재시작". 스트로브(깜빡임)는 광과민 위험으로 쓰지 않는다.
-    private const float FailureExplainDuration = 0.4f;
-    private const float FailureExplainSkipAfter = 0.2f;
+    private const float FailureExplainDuration = 0.62f;
+    private const float FailureExplainSkipAfter = 0.25f;
     private const float FailureFadeToDarkDuration = 0.12f;
     private const float FailureDarkHoldDuration = 0.04f;
     private const float FailureOtherTilesDimFactor = 0.3f;
     private const float RestartCascadeMaxDuration = 0.22f;
     private const int FailureFocusPulseCount = 3;
+    private string activeGameOverReason;
     private readonly List<Tile> failureHighlightTiles = new List<Tile>();
     private readonly List<Tile> restartCascadeTiles = new List<Tile>();
     private readonly List<Color> failureFadeStartColors = new List<Color>();
@@ -543,7 +544,7 @@ public partial class GameManager : MonoBehaviour
     private void HandleStageStarted(string entryType)
     {
         // 피버·연구소의 즉석 보드는 스테이지 통계·도전 목표·초반 가이드와 무관하다(리셋했을 때 이 경로로 들어온다).
-        if (feverActive || labActive)
+        if (feverActive || labActive || dailyActive)
         {
             HandleGeneratedBoardRestarted();
             return;
@@ -713,7 +714,7 @@ public partial class GameManager : MonoBehaviour
         LoadNextStageImmediate();
     }
 
-    public bool IsOnFinalStage => !labActive && FinalEndingProgressStore.IsFinalStageIndex(currentStageIndex);
+    public bool IsOnFinalStage => !labActive && !dailyActive && FinalEndingProgressStore.IsFinalStageIndex(currentStageIndex);
 
     public bool LoadNextStageImmediate()
     {
@@ -721,6 +722,12 @@ public partial class GameManager : MonoBehaviour
             return false;
         if (labActive)
             return LabSkipBoard();
+        if (dailyActive)
+        {
+            ExitDailyToStage();
+            mainUI?.OpenDailyChallengeSheet(dailyDate);
+            return true;
+        }
         // 클리어 연출 중에는 이미 다음 판으로 넘어가는 중이다. 여기서 또 넘기면 한 판을 건너뛴다.
         if (stageCleared)
             return false;
@@ -773,6 +780,7 @@ public partial class GameManager : MonoBehaviour
     {
         CancelFever();
         CancelLab();
+        CancelDaily();
         if (isGameOverSequencePlaying)
         {
             // 실패·리셋 연출 중에는 판을 바꿀 수 없으므로 연출이 끝난 뒤에 초기화한다.
@@ -903,6 +911,18 @@ public partial class GameManager : MonoBehaviour
             clayZero.ClearGuide();
         if (!stageCleared)
             clayZero.SetTarget(head);
+
+        if (isDragging)
+        {
+            VisualTheme.ZeroExpression expr = currentPath.Count >= 5
+                ? VisualTheme.ZeroExpression.Star
+                : VisualTheme.ZeroExpression.Focus;
+            clayZero.SetBaseExpression(expr);
+        }
+        else
+        {
+            clayZero.SetBaseExpression(VisualTheme.ZeroExpression.Idle);
+        }
     }
 
     private void Update()
@@ -1589,6 +1609,7 @@ public partial class GameManager : MonoBehaviour
             isDragging = true;
             currentPath.Clear();
             currentPath.Add(hit);
+            hit.PlayPressSquash();
             lastStepFrame = Time.frameCount;
             lastStepTime = Time.unscaledTime;
             NotifyTrailTileStepped(hit);
@@ -1937,6 +1958,7 @@ public partial class GameManager : MonoBehaviour
     private void FinalizeStep(Tile last, Tile hit, string stepLabel)
     {
         currentPath.Add(hit);
+        hit.PlayPressSquash();
         lastStepFrame = Time.frameCount;
         lastStepTime = Time.unscaledTime;
         gameplayFeedback?.UpdatePath(currentPath);
@@ -2596,7 +2618,7 @@ public partial class GameManager : MonoBehaviour
 
     private bool TryBuildHintFromStoredSolution(HintSearchState initialState, int targetMoveCount)
     {
-        List<Vector2Int> solution = feverActive ? feverSolution : labActive ? labBoard?.solution : StageManager.LoadSolutionMoves(currentStageIndex, portalPhase == 2 ? 2 : 1);
+        List<Vector2Int> solution = feverActive ? feverSolution : labActive ? labBoard?.solution : dailyActive ? dailyBoard?.solution : StageManager.LoadSolutionMoves(currentStageIndex, portalPhase == 2 ? 2 : 1);
         int done = attemptMoves.Count;
         if (solution == null || done >= solution.Count || isDragging)
             return false;
@@ -4641,6 +4663,7 @@ public partial class GameManager : MonoBehaviour
         }
 
         blackoutQuestionFlipPlayed = true;
+        clayZero?.FlashExpression(VisualTheme.ZeroExpression.Shock, 1.55f);
         if (blackoutQuestionFlipRoutine != null)
         {
             StopCoroutine(blackoutQuestionFlipRoutine);
@@ -4740,6 +4763,8 @@ public partial class GameManager : MonoBehaviour
 
         int total = GetTotalRemainingCount();
         initialTileCountForUI = Mathf.Max(1, total);
+        if (VisualTheme.IsSoftClay && !labActive && !feverActive && !dailyActive)
+            VisualTheme.SetActiveThemeForStage(currentStageIndex, ChapterBossStore.IsBossStage(currentStageIndex));
         mainUI.SetupStage(currentStageIndex, initialTileCountForUI, total);
     }
 
@@ -4824,6 +4849,18 @@ public partial class GameManager : MonoBehaviour
         {
             clayZero.SetTarget(referenceTile);
             clayZero.Cheer();
+        }
+        if (dailyActive)
+        {
+            ResetActiveDragState("daily_clear");
+            ClearHintPreview();
+            PlayClearSfx();
+            PlayStageClearHaptic();
+            PlayStageClearVisuals(referenceTile);
+            gameplayFeedback?.Cleared(referenceTile);
+            PlayClearStarsToHearts(referenceTile);
+            OnDailyBoardCleared(referenceTile);
+            return;
         }
         if (labActive)
         {
@@ -4950,7 +4987,23 @@ public partial class GameManager : MonoBehaviour
         bool improved = StageStarsStore.Record(currentStageIndex, stars, oneStroke);
         if (mainUI == null)
             mainUI = FindFirstObjectByType<GameMainUIController>();
-        mainUI?.ShowStageClearResult(stars, oneStroke, improved, challenge, challengeMet);
+
+        int chapterMosaic = 0;
+        string rewardBadge = null;
+        if (VisualTheme.IsSoftClay && ChapterBossStore.IsBossStage(currentStageIndex))
+        {
+            int chapterNum = ChapterBossStore.ChapterOneBased(currentStageIndex);
+            chapterMosaic = chapterNum;
+            if (ChapterBossStore.TryClaim(chapterNum))
+            {
+                mainUI?.GrantRewardHints(1, "chapter_boss");
+                rewardBadge = "__boss_hint__";
+            }
+            if (ClayJuice.Instance != null && finalTile != null)
+                ClayJuice.Instance.Confetti(finalTile.transform.position, Mathf.Min(tileWidth, tileHeight) * 1.25f);
+        }
+
+        mainUI?.ShowStageClearResult(stars, oneStroke, improved, challenge, challengeMet, chapterMosaic, rewardBadge);
         FirebaseBootstrap.LogEvent("stage_stars", new Dictionary<string, object>
         {
             { "stage_index", currentStageIndex },
@@ -4994,7 +5047,10 @@ public partial class GameManager : MonoBehaviour
             return;
         if (mainUI == null)
             mainUI = FindFirstObjectByType<GameMainUIController>();
-        mainUI?.ShowStageChallengeChip(challenge);
+        if (ChapterBossStore.IsBossStage(currentStageIndex))
+            mainUI?.ShowChapterBossChip(ChapterBossStore.ChapterOneBased(currentStageIndex));
+        else
+            mainUI?.ShowStageChallengeChip(challenge);
     }
 
     /// <summary>FixedKnot 화면 갱신. totalStepsCommitted + currentPath 기준 Count 전달.</summary>
@@ -6038,14 +6094,44 @@ public partial class GameManager : MonoBehaviour
     }
 
     /// <summary>
-    /// 실패 설명에 함께 강조할 타일을 모은다. 도달 불가 실패면 더 이상 닿을 수 없는 남은 타일을 모두 표시한다.
+    /// 실패 설명에 함께 강조할 타일을 모은다.
+    /// 도달 불가 실패면 고립된 남은 타일을, 숨은 칸 실패면 열 수 없는 잠긴 숨은 칸을, 한방향 실패면 막힌 한방향 타일을 강조한다.
     /// </summary>
     private void CollectFailureHighlightTiles(BoardFailureReason reason, Tile focusTile, BoardFailureSnapshot snapshot)
     {
         failureHighlightTiles.Clear();
         if (focusTile != null)
             failureHighlightTiles.Add(focusTile);
-        if (reason != BoardFailureReason.UnreachableRemainingTiles || snapshot == null)
+        if (snapshot == null)
+            return;
+
+        if (reason == BoardFailureReason.HiddenUntriggerable)
+        {
+            HashSet<Tile> reachable = CollectReachableTiles(snapshot);
+            HashSet<string> triggerable = CollectTriggerableHiddenGroups(snapshot, reachable);
+            foreach (Tile tile in snapshot.AllTiles)
+            {
+                if (tile == null || tile == focusTile || snapshot.GetRemainingCount(tile) <= 0)
+                    continue;
+                if (snapshot.GetHiddenState(tile) != HiddenSnapshotState.Locked)
+                    continue;
+                var hidden = tile.GetComponent<HiddenTile>();
+                string groupId = hidden != null ? GetHiddenGroupID(hidden) : string.Empty;
+                if (!triggerable.Contains(groupId))
+                    failureHighlightTiles.Add(tile);
+            }
+            return;
+        }
+
+        if (reason == BoardFailureReason.ShortCircuitBlocked)
+        {
+            Tile cur = snapshot.CurrentTile;
+            if (cur != null && cur.GetComponent<ShortCircuitTile>() != null && !failureHighlightTiles.Contains(cur))
+                failureHighlightTiles.Add(cur);
+            return;
+        }
+
+        if (reason != BoardFailureReason.UnreachableRemainingTiles)
             return;
 
         HashSet<Tile> reachableTiles = CollectReachableTiles(snapshot);
@@ -6206,8 +6292,15 @@ public partial class GameManager : MonoBehaviour
         }
 
         DevLog.Log("Game Over");
-        // 무한 연구소의 실패는 하트·연출은 메인과 같지만 스테이지 통계·업적에는 넣지 않는다.
-        if (labActive)
+        // 데일리·무한 연구소의 실패는 하트·연출은 메인과 같지만 스테이지 통계·업적에는 넣지 않는다.
+        if (dailyActive)
+            FirebaseBootstrap.LogEvent("daily_board_fail", new Dictionary<string, object>
+            {
+                { "date", DailyChallengeStore.FormatDateKey(dailyDate) },
+                { "tier", dailyTier },
+                { "reason", reason }
+            });
+        else if (labActive)
             FirebaseBootstrap.LogEvent("lab_board_fail", new Dictionary<string, object>
             {
                 { "lab_stage", labStage },
@@ -6229,6 +6322,7 @@ public partial class GameManager : MonoBehaviour
             pathLitClearRoutine = null;
         }
 
+        activeGameOverReason = reason;
         gameOverFocusTile = failFocusTile;
         if (failFocusTile != null && !failureHighlightTiles.Contains(failFocusTile))
             failureHighlightTiles.Add(failFocusTile);
@@ -6350,6 +6444,11 @@ public partial class GameManager : MonoBehaviour
             initialTileCountForUI = Mathf.Max(1, GetTotalRemainingCount());
             mainUI?.SetupLabBoard(initialTileCountForUI, labStage, labVariant, false);
         }
+        else if (dailyActive)
+        {
+            initialTileCountForUI = Mathf.Max(1, GetTotalRemainingCount());
+            mainUI?.SetupDailyBoard(initialTileCountForUI, dailyDate, dailyTier, false);
+        }
         else
         {
             RefreshMainUIForStage();
@@ -6362,7 +6461,7 @@ public partial class GameManager : MonoBehaviour
         gameOverFocusTile = null;
         isGameOverSequencePlaying = false;
         // 같은 판에서 여러 번 실패하면 게임이 먼저 도와준다(2번째: 무료 힌트, 4번째: 무료 스킵).
-        if (!labActive && !feverActive)
+        if (!labActive && !feverActive && !dailyActive)
             mainUI?.OfferStuckHelp(currentStageIndex, stageFailStreak);
     }
 
@@ -6391,6 +6490,20 @@ public partial class GameManager : MonoBehaviour
             }
         }
 
+        if (VisualTheme.IsSoftClay)
+        {
+            Color spotlightColor = new Color32(0xD9, 0x4E, 0x4E, 0xFF);
+            ClayJuice.Instance?.PlayFailureSpotlight(failureHighlightTiles, spotlightColor, FailureExplainDuration);
+            Tile badgeTile = gameOverFocusTile != null
+                ? gameOverFocusTile
+                : (failureHighlightTiles.Count > 0 ? failureHighlightTiles[0] : currentStartTile);
+            if (badgeTile != null)
+            {
+                string badgeKey = FailureSpotlightBadgeKey(activeGameOverReason);
+                mainUI?.ShowFailureSpotlightBadge(badgeTile.transform.position, mainCamera != null ? mainCamera : Camera.main, badgeKey);
+            }
+        }
+
         float elapsed = 0f;
         while (elapsed < FailureExplainDuration)
         {
@@ -6400,8 +6513,29 @@ public partial class GameManager : MonoBehaviour
                 break;
         }
 
+        ClayJuice.Instance?.StopFailureSpotlight();
+        mainUI?.HideFailureSpotlightBadge();
         for (int i = 0; i < failureHighlightTiles.Count; i++)
             failureHighlightTiles[i]?.StopFailureFocusPulse();
+    }
+
+    private static string FailureSpotlightBadgeKey(string reason)
+    {
+        switch (reason)
+        {
+            case StageFailReasonFixedKnotMissed:
+                return "fail_badge_fixed_knot";
+            case StageFailReasonUnreachableRemainingTiles:
+                return "fail_badge_unreachable";
+            case StageFailReasonHiddenUntriggerable:
+                return "fail_badge_hidden";
+            case StageFailReasonShortCircuitBlocked:
+                return "fail_badge_short_circuit";
+            case LabFailReasonLifted:
+                return "fail_badge_lifted";
+            default:
+                return "fail_badge_blocked";
+        }
     }
 
     /// <summary>보드 전체를 한 번에 부드럽게 어둡게 만든 뒤 암전 상태로 둔다.</summary>
@@ -6707,7 +6841,7 @@ public partial class GameManager : MonoBehaviour
         // 클리어된 판은 리셋하지 않는다(리셋 통계가 한 번 더 쌓이고, 다음 판 로드와 겹치면 새 판에 재시도 표시가 붙는다).
         if (isGameOverSequencePlaying || portalTransitioning || stageCleared || tiles == null) return;
         // 피버·연구소의 즉석 보드 리셋은 하트·스테이지 통계와 무관하다.
-        if (!feverActive && !labActive)
+        if (!feverActive && !labActive && !dailyActive)
         {
             bool consumedRetryHeart = ConsumeHeartForManualRetryIfNeeded();
             TrackStageReset(consumedRetryHeart ? "manual_reset_retry_penalty" : "manual_reset");
@@ -7065,15 +7199,31 @@ public partial class GameManager : MonoBehaviour
         PlayerPrefs.Save();
     }
 
-    /// <summary>무한 연구소는 1000판 엔딩을 본 뒤에 열린다. 디버그 빌드에서는 테스트할 수 있게 항상 열려 있다.</summary>
+    /// <summary>무한 연구소는 챕터 2(40판) 완료 후 41판에 조기 개방된다(엔딩 완료·디버그 빌드 포함).</summary>
+    public const int EarlyLabUnlockStage = 41;
+
     public static bool IsLabUnlocked
     {
         get
         {
             if (labUnlockOverride.HasValue)
                 return labUnlockOverride.Value;
-            return Debug.isDebugBuild || HasSeenFinalEnding;
+            return Debug.isDebugBuild || HasSeenFinalEnding || GetBestKnownFrontier() >= EarlyLabUnlockStage;
         }
+    }
+
+    private static int GetBestKnownFrontier()
+    {
+        GameManager gm = FindFirstObjectByType<GameManager>();
+        if (gm != null && gm.StageFrontier > 1)
+            return gm.StageFrontier;
+        try
+        {
+            if (ES3.KeyExists(SaveKeyFrontier))
+                return Mathf.Max(1, ES3.Load<int>(SaveKeyFrontier));
+        }
+        catch { }
+        return 1;
     }
 
     public static bool HasSeenFinalEnding => FinalEndingProgressStore.LoadEndingState() == FinalEndingState.CompletedReplayable;
@@ -7121,7 +7271,10 @@ public partial class GameManager : MonoBehaviour
         if (newBoard || labBoard == null)
         {
             ResolveLabBoardKind(labStage, out labVariant, out BoardGenerator.Settings settings);
-            labBoard = BoardGenerator.Generate(settings, unchecked(labStage * 7919 + 101));
+            BoardGenerator.SpecialOptions specials = labVariant == LabVariant.Memory
+                ? BoardGenerator.SpecialOptions.None
+                : BoardGenerator.SpecialOptions.ForLabStage(labStage, StageFrontier);
+            labBoard = BoardGenerator.Generate(settings, unchecked(labStage * 7919 + 101), specials);
         }
         if (labBoard == null)
         {
@@ -7129,6 +7282,8 @@ public partial class GameManager : MonoBehaviour
             return;
         }
 
+        if (VisualTheme.IsSoftClay)
+            VisualTheme.SetActiveThemeForStage(currentStageIndex, isBoss: false, isLab: true);
         LoadGeneratedBoard(labBoard.stage, "lab_board");
         mainUI?.SetupLabBoard(initialTileCountForUI, labStage, labVariant, newBoard);
         ArmLabMemoryHide();
@@ -7389,6 +7544,7 @@ public partial class GameManager : MonoBehaviour
         }
         CancelFever();
         CancelLab();
+        CancelDaily();
         StopBlackoutQuestionFlip();
         ResetBoardFailureTracking();
         StopBoardTransientVisuals();
@@ -7449,6 +7605,34 @@ public partial class GameManager : MonoBehaviour
                 tile.SetScaleZero();
                 visibleTiles.Add(tile);
             }
+        }
+
+        if (VisualTheme.IsSoftClay && GameplayFeedback.Intensity > 0f)
+        {
+            // 소프트 클레이: 시작 칸에서 바깥쪽으로 물결처럼 톡톡 튀어 오르는 웨이브 등장(최대 0.22초 내 완료).
+            int originX = currentStartTile != null ? currentStartTile.X : stageWidth / 2;
+            int originY = currentStartTile != null ? currentStartTile.Y : stageHeight / 2;
+            int maxDist = 1;
+            for (int i = 0; i < visibleTiles.Count; i++)
+            {
+                Tile tile = visibleTiles[i];
+                if (tile == null) continue;
+                int dist = Mathf.Abs(tile.X - originX) + Mathf.Abs(tile.Y - originY);
+                if (dist > maxDist) maxDist = dist;
+            }
+            float stepDelay = Mathf.Min(0.032f, 0.18f / maxDist);
+            for (int i = 0; i < visibleTiles.Count; i++)
+            {
+                Tile tile = visibleTiles[i];
+                if (tile == null) continue;
+                int dist = Mathf.Abs(tile.X - originX) + Mathf.Abs(tile.Y - originY);
+                tile.PlayWaveEntrance(dist * stepDelay);
+                RefreshSpecialTileVisualStateAfterAppearance(tile);
+            }
+            yield return new WaitForSecondsRealtime(Mathf.Min(0.24f, maxDist * stepDelay + 0.08f));
+            RestoreCurrentStartMarkerVisual();
+            stageStartVisualRoutine = null;
+            yield break;
         }
 
         int count = Mathf.Max(1, visibleTiles.Count);
@@ -7735,11 +7919,14 @@ public partial class GameManager : MonoBehaviour
     {
         if (stageIndex != StageFrontier)
             return;
+        int prevFrontier = StageFrontier;
         int final = FinalEndingProgressStore.FinalStageIndex;
         int next = Mathf.Min(final, stageIndex + 1);
         while (next < final && StageStarsStore.GetStars(next) > 0)
             next++;
         stageFrontier = next;
+        if (prevFrontier < EarlyLabUnlockStage && stageFrontier >= EarlyLabUnlockStage)
+            mainUI?.ShowLabUnlockedToast();
     }
 
     /// <summary>
@@ -8833,7 +9020,7 @@ public partial class GameManager : MonoBehaviour
     /// <summary>디버그: 지금 판에서 바로 피버를 시작한다(진행도·별은 그대로, 끝나면 지금 판으로 돌아온다).</summary>
     public bool DebugStartFeverNow()
     {
-        if (feverActive || labActive || stageCleared || isGameOverSequencePlaying || portalTransitioning || tiles == null)
+        if (feverActive || labActive || dailyActive || stageCleared || isGameOverSequencePlaying || portalTransitioning || tiles == null)
             return false;
         PrepareForStageTransition();
         BeginFeverRun(currentStageIndex);

@@ -230,6 +230,38 @@ public static class AchievementProgressStore
         SaveProgress(data, now);
     }
 
+    public readonly struct StatsSnapshot
+    {
+        public readonly int HighestClearedStage;
+        public readonly int UniqueStageClearCount;
+        public readonly int FirstTryClearCount;
+        public readonly int NoHintClearCount;
+        public readonly int BestClearStreak;
+        public readonly long TotalPlaySeconds;
+
+        public StatsSnapshot(int highest, int unique, int firstTry, int noHint, int bestStreak, long playSeconds)
+        {
+            HighestClearedStage = highest;
+            UniqueStageClearCount = unique;
+            FirstTryClearCount = firstTry;
+            NoHintClearCount = noHint;
+            BestClearStreak = bestStreak;
+            TotalPlaySeconds = playSeconds;
+        }
+    }
+
+    public static StatsSnapshot GetStatsSnapshot()
+    {
+        AchievementProgressData data = LoadProgress();
+        return new StatsSnapshot(
+            data.highestClearedStage,
+            data.uniqueStageClearCount,
+            data.firstTryClearCount,
+            data.noHintClearCount,
+            data.bestClearStreak,
+            data.totalPlaySeconds);
+    }
+
     public static AchievementProgressRecord[] GetAchievementRecords()
     {
         AchievementProgressData data = LoadProgress();

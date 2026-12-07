@@ -62,6 +62,7 @@ public sealed class ClaySettingsSheet : VisualElement
     {
         this.actions = actions;
         name = ElementName;
+        VisualTheme.ApplyClayFont(this, bold: false);
         style.flexGrow = 0;
         style.flexShrink = 1;
         style.backgroundColor = Card;

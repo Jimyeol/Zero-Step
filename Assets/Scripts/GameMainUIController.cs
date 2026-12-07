@@ -1124,6 +1124,16 @@ public class GameMainUIController : MonoBehaviour
             CloseTutorialPopup();
             return;
         }
+        if (isDailySheetOpen)
+        {
+            CloseDailyChallengeSheet();
+            return;
+        }
+        if (isCollectionSheetOpen)
+        {
+            CloseCollectionSheet();
+            return;
+        }
         if (isDebugStageJumpPopupOpen)
         {
             HideDebugStageJumpPopup();
@@ -1218,6 +1228,12 @@ public class GameMainUIController : MonoBehaviour
     {
         StopStageSnackbarPlayback();
         StopTutorialAnimation();
+        if (clayTutorialSheet != null)
+        {
+            clayTutorialSheet.StopAnimations();
+            clayTutorialSheet.RemoveFromHierarchy();
+            clayTutorialSheet = null;
+        }
         StopIdleHintBonusBounce();
         ResetGameplayFeedbackPulseVisuals();
         StopFinalCreditsPlayback(resetVisuals: true);
@@ -2714,6 +2730,183 @@ public class GameMainUIController : MonoBehaviour
             ShowCenterChip(T("lab_retry_lifted"), 1.2f);
     }
 
+    // ===== 데일리 챌린지 HUD =====
+    public void SetupDailyBoard(int totalCount, DateTime date, int tier, bool announce)
+    {
+        ResetTransientStageClearVisuals();
+        DismissClearCard();
+        string tierKey = tier == 0 ? "daily_tier_easy" : (tier == 1 ? "daily_tier_medium" : "daily_tier_hard");
+        if (stageTitleLabel != null)
+        {
+            stageTitleLabel.text = T("daily_hud_title");
+            if (VisualTheme.IsSoftClay)
+                stageTitleLabel.style.color = (Color)new Color32(0xB5, 0x6B, 0x16, 0xFF);
+        }
+        if (stageNumberLabel != null)
+            stageNumberLabel.text = $"{date.Month:D2}.{date.Day:D2}";
+        ApplyActiveChapterAccentToHud();
+        initialTileCount = Mathf.Max(1, totalCount);
+        UpdateProgress(totalCount);
+        if (announce)
+            ShowCenterChip($"{T("daily_title")} · {T(tierKey)}", 2.0f, true);
+    }
+
+    public void EndDailyHud()
+    {
+        if (stageTitleLabel != null)
+        {
+            stageTitleLabel.text = T("stage_title");
+            if (VisualTheme.IsSoftClay)
+                stageTitleLabel.style.color = VisualTheme.InkSoft;
+        }
+    }
+
+    public void ShowDailyBoardResult(DateTime date, int tier, bool newlyStamped, int streakHints, int reachedMilestone)
+    {
+        if (!VisualTheme.IsSoftClay || uiDocument == null)
+            return;
+        DismissClearCard();
+        string tierKey = tier == 0 ? "daily_tier_easy" : (tier == 1 ? "daily_tier_medium" : "daily_tier_hard");
+        string subtitle = newlyStamped
+            ? T("daily_stamp_earned")
+            : $"{date.Month}/{date.Day} · {T(tierKey)}";
+        string rewardBadge = streakHints > 0
+            ? T("daily_streak_reward_fmt", ("d", reachedMilestone.ToString()), ("h", streakHints.ToString()))
+            : (newlyStamped ? T("daily_stamp_badge") : null);
+        activeClearCard = new ClayClearCard(
+            T("daily_clear_title"),
+            subtitle,
+            T("clear_card_tap"),
+            3,
+            false,
+            0,
+            rewardBadge);
+        uiDocument.rootVisualElement.Add(activeClearCard);
+    }
+
+    // ===== 데일리 챌린지 & 도감·트로피 시트 =====
+    private VisualElement activeDailyOverlay;
+    private bool isDailySheetOpen;
+    private VisualElement activeCollectionOverlay;
+    private bool isCollectionSheetOpen;
+
+    public bool IsDailySheetOpen => isDailySheetOpen;
+    public bool IsCollectionSheetOpen => isCollectionSheetOpen;
+
+    public bool OpenDailyChallengeSheet(DateTime? initialDate = null)
+    {
+        if (!VisualTheme.IsSoftClay || uiDocument == null || IsModalOverlayOpen)
+            return false;
+        VisualElement root = uiDocument.rootVisualElement;
+        if (root?.panel == null)
+            return false;
+
+        NotifyGameplayActivity();
+        HideStageChallengeChip();
+        var backdrop = CreateModalSheetBackdrop("ClayDailyOverlay", CloseDailyChallengeSheet);
+        var sheet = new ClayDailySheet(
+            T,
+            (date, tier) =>
+            {
+                CloseDailyChallengeSheet();
+                GameManager gm = FindFirstObjectByType<GameManager>();
+                gm?.StartDailyChallenge(date, tier);
+            },
+            CloseDailyChallengeSheet,
+            () => PlayUIButtonSfx(),
+            initialDate);
+        backdrop.Add(sheet);
+        root.Add(backdrop);
+        activeDailyOverlay = backdrop;
+        isDailySheetOpen = true;
+        return true;
+    }
+
+    public void CloseDailyChallengeSheet()
+    {
+        activeDailyOverlay?.RemoveFromHierarchy();
+        activeDailyOverlay = null;
+        isDailySheetOpen = false;
+        NotifyGameplayActivity();
+    }
+
+    public bool OpenCollectionSheet(int initialTab = 0)
+    {
+        if (!VisualTheme.IsSoftClay || uiDocument == null || IsModalOverlayOpen)
+            return false;
+        VisualElement root = uiDocument.rootVisualElement;
+        if (root?.panel == null)
+            return false;
+
+        GameManager gm = FindFirstObjectByType<GameManager>();
+        int frontier = gm != null ? gm.StageFrontier : 1;
+
+        NotifyGameplayActivity();
+        HideStageChallengeChip();
+        var backdrop = CreateModalSheetBackdrop("ClayCollectionOverlay", CloseCollectionSheet);
+        var sheet = new ClayCollectionSheet(
+            T,
+            frontier,
+            OpenTutorialForTypeFromCompendium,
+            CloseCollectionSheet,
+            () => PlayUIButtonSfx(),
+            initialTab);
+        backdrop.Add(sheet);
+        root.Add(backdrop);
+        activeCollectionOverlay = backdrop;
+        isCollectionSheetOpen = true;
+        return true;
+    }
+
+    public void CloseCollectionSheet()
+    {
+        activeCollectionOverlay?.RemoveFromHierarchy();
+        activeCollectionOverlay = null;
+        isCollectionSheetOpen = false;
+        NotifyGameplayActivity();
+    }
+
+    private void OpenTutorialForTypeFromCompendium(string tutorialType)
+    {
+        CloseCollectionSheet();
+        List<HelpTutorialEntryData> entries = GetSettingsHelpTutorialEntries();
+        if (entries == null || entries.Count == 0)
+            return;
+        HelpTutorialEntryData match = null;
+        for (int i = 0; i < entries.Count; i++)
+        {
+            if (string.Equals(entries[i].tutorialType, tutorialType, StringComparison.OrdinalIgnoreCase))
+            {
+                match = entries[i];
+                break;
+            }
+        }
+        ShowTutorialPopup(match ?? entries[0], ignoreDismissed: true, openedFromSettings: true);
+    }
+
+    private VisualElement CreateModalSheetBackdrop(string overlayName, Action onBackdropClick)
+    {
+        var backdrop = new VisualElement { name = overlayName, pickingMode = PickingMode.Position };
+        backdrop.AddToClassList("clay-keep");
+        backdrop.style.position = Position.Absolute;
+        backdrop.style.left = 0f;
+        backdrop.style.right = 0f;
+        backdrop.style.top = 0f;
+        backdrop.style.bottom = 0f;
+        backdrop.style.backgroundColor = new Color(0.24f, 0.20f, 0.16f, 0.48f);
+        backdrop.style.alignItems = Align.Center;
+        backdrop.style.justifyContent = Justify.Center;
+        backdrop.RegisterCallback<ClickEvent>(evt =>
+        {
+            if (evt.target == backdrop)
+            {
+                PlayUIButtonSfx();
+                onBackdropClick?.Invoke();
+            }
+        });
+        return backdrop;
+    }
+
     // ===== 시작 홈 화면 =====
     // 1000판 엔딩을 본 유저에게만 인트로 뒤에 뜬다. 아직 다 깨지 못했으면 홈 화면 없이 바로 게임이 시작된다.
     private ClayHomeScreen activeHomeScreen;
@@ -2936,8 +3129,8 @@ public class GameMainUIController : MonoBehaviour
 
     public void ShowFeverSkipBlocked() => ShowGameplaySnackbar("fever_skip_blocked");
 
-    /// <summary>보상 힌트: 충전 칸을 채우고(최대치까지), 넘치는 만큼은 이번 판 무료 힌트로 준다.</summary>
-    private void GrantBonusHints(int amount)
+    /// <summary>보상 힌트(피버·챕터 보스·데일리 연속 보상 등)를 지급한다.</summary>
+    public void GrantRewardHints(int amount, string source = "bonus")
     {
         if (amount <= 0)
             return;
@@ -2948,9 +3141,93 @@ public class GameMainUIController : MonoBehaviour
         if (hintCharges >= MaxHintCharges)
             hintNextRechargeUnix = 0L;
         idleStageHintBonus = Mathf.Min(MaxIdleStageHintBonus, idleStageHintBonus + (amount - toCharges));
-        FirebaseBootstrap.LogEvent("fever_hint_reward", new Dictionary<string, object> { { "amount", amount } });
+        FirebaseBootstrap.LogEvent("bonus_hint_reward", new Dictionary<string, object>
+        {
+            { "amount", amount },
+            { "source", string.IsNullOrEmpty(source) ? "bonus" : source }
+        });
         SaveAssistEconomyState();
         RefreshAssistButtons();
+    }
+
+    private void GrantBonusHints(int amount) => GrantRewardHints(amount, "fever");
+
+    private VisualElement activeFailureSpotlightBadge;
+
+    /// <summary>실패 원인 타일 바로 위에 짧은 원인 배지("놓침!", "고립!" 등)를 스포트라이트와 함께 띄운다.</summary>
+    public void ShowFailureSpotlightBadge(Vector3 worldPos, Camera worldCamera, string labelKey)
+    {
+        HideFailureSpotlightBadge();
+        if (!VisualTheme.IsSoftClay || uiDocument == null || worldCamera == null || string.IsNullOrEmpty(labelKey))
+            return;
+        VisualElement root = uiDocument.rootVisualElement;
+        if (root?.panel == null)
+            return;
+
+        string text = T(labelKey);
+        if (string.IsNullOrEmpty(text) || text == labelKey)
+            return;
+
+        Vector2 pt = ClampPopupX(root, WorldToRootLocal(root, worldPos, worldCamera), 0.16f);
+        var badge = new VisualElement { name = "FailureSpotlightBadge", pickingMode = PickingMode.Ignore };
+        badge.AddToClassList("clay-keep");
+        badge.style.position = Position.Absolute;
+        badge.style.left = pt.x - 96f;
+        badge.style.top = Mathf.Max(140f, pt.y - 196f);
+        badge.style.width = 192f;
+        badge.style.alignItems = Align.Center;
+        badge.style.justifyContent = Justify.Center;
+
+        var pill = new VisualElement { pickingMode = PickingMode.Ignore };
+        pill.AddToClassList("clay-keep");
+        pill.style.backgroundColor = (Color)new Color32(0xD9, 0x4E, 0x4E, 0xFF);
+        pill.style.borderTopLeftRadius = pill.style.borderTopRightRadius = pill.style.borderBottomLeftRadius = pill.style.borderBottomRightRadius = 22f;
+        pill.style.borderBottomWidth = 4f;
+        pill.style.borderBottomColor = (Color)new Color32(0xA6, 0x35, 0x35, 0xFF);
+        pill.style.paddingLeft = pill.style.paddingRight = 20f;
+        pill.style.paddingTop = pill.style.paddingBottom = 7f;
+        var label = new Label(text) { pickingMode = PickingMode.Ignore };
+        label.AddToClassList("clay-keep");
+        VisualTheme.ApplyClayFont(label, bold: true);
+        label.style.fontSize = 27f;
+        label.style.color = Color.white;
+        label.style.unityFontStyleAndWeight = FontStyle.Bold;
+        label.style.unityTextAlign = TextAnchor.MiddleCenter;
+        label.style.whiteSpace = WhiteSpace.NoWrap;
+        pill.Add(label);
+        badge.Add(pill);
+
+        badge.style.scale = new Scale(new Vector3(0.65f, 0.65f, 1f));
+        badge.style.opacity = 0f;
+        float start = Time.unscaledTime;
+        badge.schedule.Execute(() =>
+        {
+            if (badge.panel == null)
+                return;
+            float u = Mathf.Clamp01((Time.unscaledTime - start) / 0.16f);
+            float s = Mathf.LerpUnclamped(0.65f, 1f, 1f + 2.1f * Mathf.Pow(u - 1f, 3f) + 1.1f * Mathf.Pow(u - 1f, 2f));
+            badge.style.scale = new Scale(new Vector3(s, s, 1f));
+            badge.style.opacity = Mathf.Clamp01(u * 2.5f);
+        }).Every(16).Until(() => badge.panel == null || Time.unscaledTime - start >= 0.22f);
+
+        root.Add(badge);
+        activeFailureSpotlightBadge = badge;
+    }
+
+    public void HideFailureSpotlightBadge()
+    {
+        activeFailureSpotlightBadge?.RemoveFromHierarchy();
+        activeFailureSpotlightBadge = null;
+    }
+
+    public void ShowChapterBossChip(int chapterOneBased)
+    {
+        ShowCenterChip(T("boss_stage_announce", ("n", chapterOneBased.ToString())), 2.0f, true);
+    }
+
+    public void ShowLabUnlockedToast()
+    {
+        ShowCenterChip(T("lab_unlocked_chip"), 2.8f, true);
     }
 
     /// <summary>넓은 글자가 화면 밖으로 잘리지 않게 가로 위치를 안쪽으로 당기고, 상단 바 아래로 내린다(margin은 화면 폭 비율).</summary>
@@ -3016,15 +3293,35 @@ public class GameMainUIController : MonoBehaviour
         }).StartingIn(120);
     }
 
-    public void ShowStageClearResult(int stars, bool oneStroke, bool improved, StageChallengeKind challenge, bool challengeMet)
+    public void ShowStageClearResult(
+        int stars,
+        bool oneStroke,
+        bool improved,
+        StageChallengeKind challenge,
+        bool challengeMet,
+        int chapterMosaicNumber = 0,
+        string rewardBadgeText = null)
     {
         if (VisualTheme.IsSoftClay && uiDocument != null)
         {
-            // 점토 테마: 한 줄 스낵바 대신 가운데 클리어 카드(별이 하나씩 펑 채워짐). 아래 줄에 이 판의 도전 목표와 달성 여부.
+            // 점토 테마: 한 줄 스낵바 대신 가운데 클리어 카드(별이 하나씩 펑 채워짐). 챕터 보스면 모자이크 완성 축하와 보상 배지 함께 표시.
             DismissClearCard();
+            string title = chapterMosaicNumber > 0
+                ? T("boss_chapter_clear_title", ("n", chapterMosaicNumber.ToString()))
+                : T("clear_card_title");
             string goal = T(StageChallenge.LocalizationKey(challenge));
             string subtitle = challengeMet ? T("challenge_done") + " · " + goal : T("challenge_label") + " · " + goal;
-            activeClearCard = new ClayClearCard(T("clear_card_title"), subtitle, T("clear_card_tap"), Mathf.Clamp(stars, 1, 3), !challengeMet);
+            string badgeText = !string.IsNullOrEmpty(rewardBadgeText)
+                ? (rewardBadgeText == "__boss_hint__" ? T("boss_reward_hint") : rewardBadgeText)
+                : null;
+            activeClearCard = new ClayClearCard(
+                title,
+                subtitle,
+                T("clear_card_tap"),
+                Mathf.Clamp(stars, 1, 3),
+                !challengeMet,
+                chapterMosaicNumber,
+                badgeText);
             uiDocument.rootVisualElement.Add(activeClearCard);
             return;
         }
@@ -3203,7 +3500,7 @@ public class GameMainUIController : MonoBehaviour
             return;
         }
 
-        if (isStageMapOpen || isHomeScreenOpen || isSplashActive || isSettingPopupOpen || isDebugStageJumpPopupOpen || isLanguageSelectionPopupOpen || isTutorialPopupOpen || isWaitingForHeartRefill || isHintLoadingVisible)
+        if (isStageMapOpen || isHomeScreenOpen || isSplashActive || isSettingPopupOpen || isDebugStageJumpPopupOpen || isLanguageSelectionPopupOpen || isTutorialPopupOpen || isDailySheetOpen || isCollectionSheetOpen || isWaitingForHeartRefill || isHintLoadingVisible)
         {
             LogIdleHintBonusBlocked(GetIdleHintBonusModalBlockReason(), idleSeconds, idleHintBonusDelaySeconds, null);
             return;
@@ -3216,8 +3513,8 @@ public class GameMainUIController : MonoBehaviour
             return;
         }
 
-        // 방치 힌트 보너스는 스테이지에서만 준다. 연구소·피버는 하트도 쓰지 않는 자유 플레이라 알림(효과음)만 거슬린다.
-        if (gm.IsLabActive || gm.IsFeverActive)
+        // 방치 힌트 보너스는 스테이지에서만 준다. 연구소·피버·데일리는 자유 플레이라 알림(효과음)만 거슬린다.
+        if (gm.IsLabActive || gm.IsFeverActive || gm.IsDailyActive)
         {
             lastGameplayActivityTime = Time.unscaledTime;
             return;
@@ -3714,6 +4011,8 @@ public class GameMainUIController : MonoBehaviour
         isDebugStageJumpPopupOpen ||
         isLanguageSelectionPopupOpen ||
         isTutorialPopupOpen ||
+        isDailySheetOpen ||
+        isCollectionSheetOpen ||
         isWaitingForHeartRefill ||
         isSplashActive ||
         isEndingOverlayOpen;
@@ -4170,6 +4469,7 @@ public class GameMainUIController : MonoBehaviour
         if (claySheet != null && !root.styleSheets.Contains(claySheet))
             root.styleSheets.Add(claySheet);
         root.AddToClassList("theme-clay");
+        VisualTheme.ApplyClayFont(root, bold: false);
     }
 
     /// <summary>점토 테마: 스프라이트로 바로 넣은 HUD 아이콘(설정·리셋·스킵·광고 제거·되돌리기)도 잉크색으로 맞춘다.</summary>
@@ -4979,6 +5279,42 @@ public class GameMainUIController : MonoBehaviour
         ShowTutorialPopup(entry, ignoreDismissed: true, openedFromSettings: true);
     }
 
+    private ClayTutorialSheet clayTutorialSheet;
+
+    private ClayTutorialSheet.Data BuildClayTutorialData(HelpTutorialEntryData entry)
+    {
+        int pageIndex = 0;
+        int pageCount = 1;
+        if (activeTutorialOpenedFromSettings)
+        {
+            List<HelpTutorialEntryData> visible = GetSettingsHelpTutorialEntries();
+            pageCount = Mathf.Max(1, visible.Count);
+            int idx = GetHelpTutorialEntryIndex(entry, visible);
+            pageIndex = idx >= 0 ? idx : 0;
+        }
+
+        return new ClayTutorialSheet.Data
+        {
+            TutorialType = entry != null ? entry.tutorialType : TutorialTypeBasicPath,
+            StageIndex = entry != null ? entry.stageIndex : currentStageIndexForUI,
+            Title = ResolveTutorialTitle(entry),
+            Description = ResolveTutorialDescription(entry),
+            InstructionText = ResolveTutorialInstructionText(entry),
+            ConfirmText = ResolveTutorialCloseButtonText(entry),
+            OpenedFromSettings = activeTutorialOpenedFromSettings,
+            PageIndex = pageIndex,
+            PageCount = pageCount,
+            T = key => T(key),
+            OnClose = CloseTutorialPopup,
+            OnConfirm = CloseTutorialPopup,
+            OnPrevious = ShowPreviousSettingsTutorial,
+            OnNext = ShowNextSettingsTutorial,
+            OnClickSfx = () => PlayUIButtonSfx(UISfxKind.Click),
+            OnConfirmSfx = () => PlayUIButtonSfx(UISfxKind.Confirm),
+            OnCancelSfx = () => PlayUIButtonSfx(UISfxKind.Cancel)
+        };
+    }
+
     private void ShowTutorialPopup(HelpTutorialEntryData entry, bool ignoreDismissed, bool openedFromSettings)
     {
         if (entry == null)
@@ -4998,20 +5334,41 @@ public class GameMainUIController : MonoBehaviour
         if (tutorialOverlay != null)
             tutorialOverlay.style.display = DisplayStyle.Flex;
 
-        if (tutorialDialog != null)
+        if (VisualTheme.IsSoftClay && tutorialOverlay != null)
         {
-            tutorialDialog.style.opacity = 0f;
-            tutorialDialog.style.scale = new StyleScale(new Scale(new Vector3(0.94f, 0.94f, 1f)));
-            tutorialDialog.schedule.Execute(() =>
+            StopTutorialAnimation();
+            activeTutorialEntry = entry;
+            tutorialOverlay.AddToClassList("clay-keep");
+            tutorialOverlay.style.backgroundColor = new Color(0.22f, 0.19f, 0.16f, 0.52f);
+            if (tutorialDialog != null)
+                tutorialDialog.style.display = DisplayStyle.None;
+            if (clayTutorialSheet != null)
             {
-                if (!isTutorialPopupOpen)
-                    return;
-                tutorialDialog.style.opacity = 1f;
-                tutorialDialog.style.scale = new StyleScale(new Scale(Vector3.one));
-            }).StartingIn(14);
+                clayTutorialSheet.StopAnimations();
+                clayTutorialSheet.RemoveFromHierarchy();
+                clayTutorialSheet = null;
+            }
+            clayTutorialSheet = new ClayTutorialSheet(BuildClayTutorialData(entry));
+            tutorialOverlay.Add(clayTutorialSheet);
         }
+        else
+        {
+            if (tutorialDialog != null)
+            {
+                tutorialDialog.style.display = DisplayStyle.Flex;
+                tutorialDialog.style.opacity = 0f;
+                tutorialDialog.style.scale = new StyleScale(new Scale(new Vector3(0.94f, 0.94f, 1f)));
+                tutorialDialog.schedule.Execute(() =>
+                {
+                    if (!isTutorialPopupOpen)
+                        return;
+                    tutorialDialog.style.opacity = 1f;
+                    tutorialDialog.style.scale = new StyleScale(new Scale(Vector3.one));
+                }).StartingIn(14);
+            }
 
-        ApplyTutorialEntryToOpenPopup(entry);
+            ApplyTutorialEntryToOpenPopup(entry);
+        }
 
         FirebaseBootstrap.LogEvent("help_tutorial_open", new Dictionary<string, object>
         {
@@ -5027,6 +5384,12 @@ public class GameMainUIController : MonoBehaviour
             return;
 
         activeTutorialEntry = entry;
+        if (VisualTheme.IsSoftClay && clayTutorialSheet != null)
+        {
+            clayTutorialSheet.SetData(BuildClayTutorialData(entry), slideDirection: 0, animateOpen: false);
+            return;
+        }
+
         if (tutorialTitleLabel != null)
             tutorialTitleLabel.text = ResolveTutorialTitle(entry);
         ApplyTutorialDescriptionText(entry);
@@ -5060,7 +5423,15 @@ public class GameMainUIController : MonoBehaviour
         if (nextEntry == null)
             return;
 
-        ApplyTutorialEntryToOpenPopup(nextEntry);
+        if (VisualTheme.IsSoftClay && clayTutorialSheet != null)
+        {
+            activeTutorialEntry = nextEntry;
+            clayTutorialSheet.SetData(BuildClayTutorialData(nextEntry), slideDirection: offset >= 0 ? 1 : -1, animateOpen: false);
+        }
+        else
+        {
+            ApplyTutorialEntryToOpenPopup(nextEntry);
+        }
 
         FirebaseBootstrap.LogEvent(eventName, new Dictionary<string, object>
         {
@@ -5095,6 +5466,12 @@ public class GameMainUIController : MonoBehaviour
             MarkTutorialDismissed(tutorialId);
 
         StopTutorialAnimation();
+        if (clayTutorialSheet != null)
+        {
+            clayTutorialSheet.StopAnimations();
+            clayTutorialSheet.RemoveFromHierarchy();
+            clayTutorialSheet = null;
+        }
         isTutorialPopupOpen = false;
         SetBannerHiddenForOverlay(false);
         activeTutorialOpenedFromSettings = false;
@@ -7091,6 +7468,12 @@ public class GameMainUIController : MonoBehaviour
         if (!isTutorialPopupOpen || activeTutorialEntry == null)
             return;
 
+        if (VisualTheme.IsSoftClay && clayTutorialSheet != null)
+        {
+            clayTutorialSheet.SetData(BuildClayTutorialData(activeTutorialEntry), slideDirection: 0, animateOpen: false);
+            return;
+        }
+
         if (tutorialTitleLabel != null)
             tutorialTitleLabel.text = ResolveTutorialTitle(activeTutorialEntry);
         ApplyTutorialDescriptionText(activeTutorialEntry);
@@ -7315,6 +7698,7 @@ public class GameMainUIController : MonoBehaviour
             continuePlay = T("map_continue"),
             latest = T("map_latest"),
             lab = T("map_lab"),
+            labLocked = T("map_lab_locked_fmt", ("n", GameManager.EarlyLabUnlockStage.ToString())),
             backToStage = T("map_back_to_stage")
         };
         Action onDebug = null;
@@ -7326,6 +7710,7 @@ public class GameMainUIController : MonoBehaviour
                 ShowDebugStageJumpPopup();
             };
         }
+        bool inSideMode = gm.IsLabActive || gm.IsDailyActive;
         activeStageMap = new ClayStageMap(
             texts, panel, topInset, bottomInset,
             gm.CurrentStageIndex, gm.StageFrontier, FinalEndingProgressStore.FinalStageIndex,
@@ -7352,7 +7737,19 @@ public class GameMainUIController : MonoBehaviour
                     manager.StartLab();
             },
             onDebug,
-            gm.IsLabActive);
+            inSideMode,
+            () =>
+            {
+                PlayUIButtonSfx();
+                CloseStageMap();
+                OpenDailyChallengeSheet();
+            },
+            () =>
+            {
+                PlayUIButtonSfx();
+                CloseStageMap();
+                OpenCollectionSheet(0);
+            });
         root.Add(activeStageMap);
         isStageMapOpen = true;
         FirebaseBootstrap.LogEvent("stage_map_open", new Dictionary<string, object>
@@ -7566,6 +7963,8 @@ public class GameMainUIController : MonoBehaviour
         FinalEndingProgressStore.ClearEndingProgress();
         AchievementProgressStore.ClearProgress();
         StageStarsStore.Clear();
+        ChapterBossStore.Clear();
+        DailyChallengeStore.Clear();
         GameManager.ClearSavedStageProgress();
         GameManager.ClearSavedLabStage();
 
@@ -9009,9 +9408,17 @@ public class GameMainUIController : MonoBehaviour
             StopSkipButtonBounce();
         ResetIdleHintBonusForCurrentStage();
 
-        // STAGE / 스테이지 번호 텍스트 갱신
+        // STAGE / 스테이지 번호 텍스트 갱신 (매 20번째 챕터 보스는 전용 보스 배지·강조색)
+        bool isBossStage = VisualTheme.IsSoftClay && ChapterBossStore.IsBossStage(currentStageIndexForUI);
         if (stageTitleLabel != null)
-            stageTitleLabel.text = T("stage_title");
+        {
+            stageTitleLabel.text = isBossStage
+                ? T("boss_stage_title_fmt", ("n", ChapterBossStore.ChapterOneBased(currentStageIndexForUI).ToString()))
+                : T("stage_title");
+            if (VisualTheme.IsSoftClay)
+                stageTitleLabel.style.color = isBossStage ? (Color)new Color32(0xB5, 0x6B, 0x16, 0xFF) : VisualTheme.InkSoft;
+        }
+        ApplyActiveChapterAccentToHud();
 
         if (stageNumberLabel != null)
         {
@@ -9027,6 +9434,15 @@ public class GameMainUIController : MonoBehaviour
         UpdateProgress(remainingCount);
         TryShowScheduledTutorialForStage(currentStageIndexForUI);
         TryShowScheduledSnackbarForStage(currentStageIndexForUI);
+    }
+
+    private void ApplyActiveChapterAccentToHud()
+    {
+        if (!VisualTheme.IsSoftClay || gameProgressBar == null)
+            return;
+        VisualElement fill = gameProgressBar.Q(className: "unity-progress-bar__progress");
+        if (fill != null)
+            fill.style.backgroundColor = VisualTheme.ActiveAccent;
     }
 
     private int lastShownStageNumber;

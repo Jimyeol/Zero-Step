@@ -90,6 +90,7 @@ public sealed class ClayHomeScreen : VisualElement
     {
         var label = new Label(text) { pickingMode = PickingMode.Ignore };
         label.AddToClassList("clay-intro-text");
+        VisualTheme.ApplyClayFont(label, bold);
         label.style.fontSize = size;
         label.style.color = color;
         label.style.unityFontStyleAndWeight = bold ? FontStyle.Bold : FontStyle.Normal;

@@ -161,7 +161,7 @@ public class Tile : MonoBehaviour
         if (numberText != null)
         {
             if (clayNumberFont == null)
-                clayNumberFont = Resources.Load<TMP_FontAsset>("Fonts & Materials/LiberationSans SDF");
+                clayNumberFont = VisualTheme.ClayNumberTmpFont;
             if (clayNumberFont != null)
                 numberText.font = clayNumberFont;
             numberText.fontStyle = FontStyles.Bold;
@@ -1033,6 +1033,100 @@ public class Tile : MonoBehaviour
         scaleRoutine = null;
     }
 
+    /// <summary>소프트 클레이 손맛: 타일을 밟고 들어가는 순간 말랑하게 눌렸다 튀어 오르는 스쿼시.</summary>
+    public void PlayPressSquash()
+    {
+        if (!VisualTheme.IsSoftClay || currentNumber <= 0 || !gameObject.activeInHierarchy)
+            return;
+        if (countZeroDisappearRoutine != null)
+            return;
+        if (scaleRoutine != null)
+            StopCoroutine(scaleRoutine);
+        scaleRoutine = StartCoroutine(PressSquashRoutine());
+    }
+
+    private IEnumerator PressSquashRoutine()
+    {
+        float intensity = Mathf.Max(0.35f, GameplayFeedback.Intensity);
+        Vector3 rest = baseScale * scaleOverride;
+        Vector3 pressed = new Vector3(rest.x * (1f + 0.08f * intensity), rest.y * (1f - 0.11f * intensity), rest.z);
+        Vector3 rebound = new Vector3(rest.x * (1f - 0.03f * intensity), rest.y * (1f + 0.045f * intensity), rest.z);
+
+        const float downDur = 0.048f;
+        const float upDur = 0.055f;
+        const float settleDur = 0.045f;
+        float t = 0f;
+        while (t < downDur)
+        {
+            t += Time.deltaTime;
+            transform.localScale = Vector3.Lerp(rest, pressed, Mathf.Clamp01(t / downDur));
+            yield return null;
+        }
+        t = 0f;
+        while (t < upDur)
+        {
+            t += Time.deltaTime;
+            float u = Mathf.Clamp01(t / upDur);
+            transform.localScale = Vector3.Lerp(pressed, rebound, 1f - (1f - u) * (1f - u));
+            yield return null;
+        }
+        t = 0f;
+        while (t < settleDur)
+        {
+            t += Time.deltaTime;
+            transform.localScale = Vector3.Lerp(rebound, baseScale * scaleOverride, Mathf.Clamp01(t / settleDur));
+            yield return null;
+        }
+        transform.localScale = baseScale * scaleOverride;
+        scaleRoutine = null;
+    }
+
+    /// <summary>새 보드 시작 시 시작 칸에서 바깥으로 물결치듯 톡톡 튀어 오르는 등장 연출.</summary>
+    public void PlayWaveEntrance(float delaySeconds)
+    {
+        if (!VisualTheme.IsSoftClay || currentNumber <= 0 || !gameObject.activeInHierarchy)
+            return;
+        if (GameplayFeedback.Intensity <= 0f)
+            return;
+        if (scaleRoutine != null)
+            StopCoroutine(scaleRoutine);
+        scaleRoutine = StartCoroutine(WaveEntranceRoutine(Mathf.Clamp(delaySeconds, 0f, 0.24f)));
+    }
+
+    private IEnumerator WaveEntranceRoutine(float delay)
+    {
+        Vector3 rest = baseScale * scaleOverride;
+        transform.localScale = rest * 0.04f;
+        float waited = 0f;
+        while (waited < delay)
+        {
+            waited += Time.unscaledDeltaTime;
+            yield return null;
+        }
+        const float popDur = 0.14f;
+        const float settleDur = 0.08f;
+        Vector3 peak = new Vector3(rest.x * 1.09f, rest.y * 1.13f, rest.z);
+        float t = 0f;
+        while (t < popDur)
+        {
+            t += Time.unscaledDeltaTime;
+            float u = Mathf.Clamp01(t / popDur);
+            float ease = 1f - (1f - u) * (1f - u) * (1f - u);
+            transform.localScale = Vector3.Lerp(rest * 0.04f, peak, ease);
+            yield return null;
+        }
+        t = 0f;
+        while (t < settleDur)
+        {
+            t += Time.unscaledDeltaTime;
+            float u = Mathf.Clamp01(t / settleDur);
+            transform.localScale = Vector3.Lerp(peak, baseScale * scaleOverride, u * u * (3f - 2f * u));
+            yield return null;
+        }
+        transform.localScale = baseScale * scaleOverride;
+        scaleRoutine = null;
+    }
+
     private void PlayCountZeroDisappear(Color sourceColor, bool numberWasVisible, bool spriteWasVisible, bool tileImageWasVisible, bool linkedWasVisible)
     {
         if (countZeroDisappearRoutine != null)
@@ -1071,6 +1165,12 @@ public class Tile : MonoBehaviour
         float total = squashTime + popTime + shrinkTime;
         Color bright = Color.Lerp(sourceColor, Color.white, 0.35f);
         bright.a = 1f;
+
+        if (ClayJuice.Instance != null && spriteRenderer != null && spriteRenderer.sprite != null)
+        {
+            float tileWorld = spriteRenderer.sprite.bounds.size.x * Mathf.Abs(transform.lossyScale.x);
+            ClayJuice.Instance.SlotRipple(transform.position, sourceColor, tileWorld);
+        }
 
         float elapsed = 0f;
         while (elapsed < total)

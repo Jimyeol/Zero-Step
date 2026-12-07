@@ -29,7 +29,8 @@ public sealed class ClayStageMap : VisualElement
         public string continuePlay; // "이어하기"
         public string latest;       // "최신 판으로"
         public string lab;          // "연구소"
-        public string backToStage;  // "{n}판으로 돌아가기" (연구소에 있을 때)
+        public string labLocked;    // "연구소 · 41판"
+        public string backToStage;  // "{n}판으로 돌아가기" (연구소·데일리에 있을 때)
     }
 
     private readonly Texts texts;
@@ -55,7 +56,8 @@ public sealed class ClayStageMap : VisualElement
     public ClayStageMap(
         Texts texts, Rect panel, float topInset, float bottomInset,
         int currentStage, int frontier, int finalStage,
-        Func<int, bool> isUnlocked, Action<int> onSelectStage, Action onClose, Action onLab, Action onDebug, bool inLab = false)
+        Func<int, bool> isUnlocked, Action<int> onSelectStage, Action onClose, Action onLab, Action onDebug, bool inLab = false,
+        Action onDaily = null, Action onCollection = null)
     {
         this.inLab = inLab;
         this.texts = texts;
@@ -107,11 +109,37 @@ public sealed class ClayStageMap : VisualElement
         starTotal.Add(totalStarsLabel);
         topRow.Add(starTotal);
         var rightButtons = Row(96f);
+        if (onDaily != null)
+        {
+            var dailyButton = RoundButton(96f, () => onDaily());
+            dailyButton.style.marginRight = 14f;
+            dailyButton.generateVisualContent += ctx => DrawCalendarIcon(ctx.painter2D, ctx.visualElement.contentRect);
+            if (!DailyChallengeStore.IsDayStamped(DailyChallengeStore.Today))
+            {
+                var dot = new VisualElement { pickingMode = PickingMode.Ignore };
+                dot.style.position = Position.Absolute;
+                dot.style.right = 12f;
+                dot.style.top = 12f;
+                dot.style.width = 18f;
+                dot.style.height = 18f;
+                dot.style.borderTopLeftRadius = dot.style.borderTopRightRadius = dot.style.borderBottomLeftRadius = dot.style.borderBottomRightRadius = 9f;
+                dot.style.backgroundColor = VisualTheme.Accent;
+                dailyButton.Add(dot);
+            }
+            rightButtons.Add(dailyButton);
+        }
+        if (onCollection != null)
+        {
+            var colButton = RoundButton(96f, () => onCollection());
+            colButton.style.marginRight = 14f;
+            colButton.generateVisualContent += ctx => DrawTrophyIcon(ctx.painter2D, ctx.visualElement.contentRect);
+            rightButtons.Add(colButton);
+        }
         if (onDebug != null)
         {
             var debugButton = RoundButton(96f, () => onDebug());
             debugButton.Add(MakeLabel("DBG", 26f, VisualTheme.InkSoft));
-            debugButton.style.marginRight = 16f;
+            debugButton.style.marginRight = 14f;
             rightButtons.Add(debugButton);
         }
         var closeButton = RoundButton(96f, Close);
@@ -151,18 +179,29 @@ public sealed class ClayStageMap : VisualElement
         grid.style.marginTop = 12f;
         Add(grid);
 
-        // 아랫줄: 연구소 · 이어하기(또는 최신 판으로)
+        // 아랫줄: 연구소(열림/잠금 예고) · 이어하기(또는 최신 판으로)
         var footer = Row(footerHeight);
         footer.style.width = gridWidth;
         footer.style.justifyContent = Justify.SpaceBetween;
         footer.style.marginTop = 28f;
+        bool hasLeftButton = onLab != null || (!inLab && !string.IsNullOrEmpty(texts.labLocked));
         if (onLab != null)
+        {
             footer.Add(PillButton(texts.lab, false, gridWidth * 0.36f, () => onLab()));
+        }
+        else if (!inLab && !string.IsNullOrEmpty(texts.labLocked))
+        {
+            var lockedBtn = PillButton(texts.labLocked, false, gridWidth * 0.38f, null);
+            lockedBtn.style.backgroundColor = VisualTheme.PaperShade;
+            lockedBtn.style.opacity = 0.72f;
+            lockedBtn.pickingMode = PickingMode.Ignore;
+            footer.Add(lockedBtn);
+        }
         bool atFrontier = currentStage == frontier && !inLab;
         string primaryText = inLab
             ? (texts.backToStage ?? "{n}").Replace("{n}", currentStage.ToString())
             : atFrontier ? texts.continuePlay : texts.latest + " · " + frontier.ToString("D2");
-        footer.Add(PillButton(primaryText, true, onLab != null ? gridWidth * 0.6f : gridWidth, () =>
+        footer.Add(PillButton(primaryText, true, hasLeftButton ? gridWidth * 0.58f : gridWidth, () =>
         {
             if (atFrontier)
                 Close();
@@ -185,6 +224,8 @@ public sealed class ClayStageMap : VisualElement
         chapter = Mathf.Clamp(index, 0, ChapterCount - 1);
         int first = chapter * StagesPerChapter + 1;
         int last = Mathf.Min(finalStage, first + StagesPerChapter - 1);
+        VisualTheme.ChapterPalette chapterTheme = VisualTheme.PaletteForChapter(chapter);
+        style.backgroundColor = chapterTheme.Paper;
         Color chapterColor = VisualTheme.LinkGroupColor(chapter);
         string digit = DigitRows[(chapter + 1) % 10];
 
@@ -242,8 +283,10 @@ public sealed class ClayStageMap : VisualElement
             cell.style.backgroundColor = background;
 
             bool isCurrent = stage == currentStage;
-            float border = isCurrent ? Mathf.Max(5f, cellSize * 0.035f) : (unlocked && !isCleared ? 2f : 0f);
-            Color borderColor = isCurrent ? VisualTheme.Accent : new Color32(0xDC, 0xD3, 0xC6, 0xFF);
+            bool isBoss = ChapterBossStore.IsBossStage(stage);
+            float border = isCurrent ? Mathf.Max(5f, cellSize * 0.035f) : (isBoss ? 4f : (unlocked && !isCleared ? 2f : 0f));
+            Color bossGold = new Color32(0xD4, 0x8C, 0x24, 0xFF);
+            Color borderColor = isCurrent ? VisualTheme.Accent : (isBoss ? bossGold : new Color32(0xDC, 0xD3, 0xC6, 0xFF));
             cell.style.borderLeftWidth = border;
             cell.style.borderRightWidth = border;
             cell.style.borderTopWidth = border;
@@ -252,6 +295,19 @@ public sealed class ClayStageMap : VisualElement
             cell.style.borderRightColor = borderColor;
             cell.style.borderTopColor = borderColor;
             cell.style.borderBottomColor = borderColor;
+
+            if (isBoss)
+            {
+                var crown = new VisualElement { pickingMode = PickingMode.Ignore };
+                crown.style.position = Position.Absolute;
+                crown.style.top = 6f;
+                crown.style.right = 8f;
+                crown.style.width = cellSize * 0.22f;
+                crown.style.height = cellSize * 0.16f;
+                Color crownCol = isCleared && motifOn ? new Color32(0xFF, 0xEA, 0xA8, 0xFF) : bossGold;
+                crown.generateVisualContent += ctx => DrawCrown(ctx.painter2D, ctx.visualElement.contentRect, crownCol);
+                cell.Add(crown);
+            }
 
             var number = MakeLabel(stage.ToString(), cellSize * 0.3f, textColor);
             cell.Add(number);
@@ -317,6 +373,7 @@ public sealed class ClayStageMap : VisualElement
     {
         var label = new Label(text) { pickingMode = PickingMode.Ignore };
         label.AddToClassList("clay-intro-text");
+        VisualTheme.ApplyClayFont(label, bold: true);
         label.style.fontSize = size;
         label.style.color = color;
         label.style.unityFontStyleAndWeight = FontStyle.Bold;
@@ -423,5 +480,81 @@ public sealed class ClayStageMap : VisualElement
         painter.LineTo(c + new Vector2(direction * size * 0.4f, 0f));
         painter.LineTo(c + new Vector2(-direction * size, size * 1.3f));
         painter.Stroke();
+    }
+
+    private static void DrawCrown(Painter2D p, Rect r, Color color)
+    {
+        float w = r.width;
+        float h = r.height;
+        p.fillColor = color;
+        p.BeginPath();
+        p.MoveTo(new Vector2(0f, h));
+        p.LineTo(new Vector2(w * 0.1f, h * 0.25f));
+        p.LineTo(new Vector2(w * 0.35f, h * 0.62f));
+        p.LineTo(new Vector2(w * 0.5f, 0f));
+        p.LineTo(new Vector2(w * 0.65f, h * 0.62f));
+        p.LineTo(new Vector2(w * 0.9f, h * 0.25f));
+        p.LineTo(new Vector2(w, h));
+        p.ClosePath();
+        p.Fill();
+    }
+
+    private static void DrawCalendarIcon(Painter2D p, Rect r)
+    {
+        Vector2 c = r.center;
+        float s = Mathf.Min(r.width, r.height) * 0.23f;
+        p.strokeColor = VisualTheme.Ink;
+        p.fillColor = VisualTheme.Accent;
+        p.lineWidth = 4.5f;
+        p.lineCap = LineCap.Round;
+        p.lineJoin = LineJoin.Round;
+        p.BeginPath();
+        p.MoveTo(c + new Vector2(-s, -s * 0.72f));
+        p.LineTo(c + new Vector2(s, -s * 0.72f));
+        p.LineTo(c + new Vector2(s, s));
+        p.LineTo(c + new Vector2(-s, s));
+        p.ClosePath();
+        p.Stroke();
+        p.BeginPath();
+        p.MoveTo(c + new Vector2(-s * 0.48f, -s * 1.05f));
+        p.LineTo(c + new Vector2(-s * 0.48f, -s * 0.45f));
+        p.MoveTo(c + new Vector2(s * 0.48f, -s * 1.05f));
+        p.LineTo(c + new Vector2(s * 0.48f, -s * 0.45f));
+        p.MoveTo(c + new Vector2(-s, -s * 0.18f));
+        p.LineTo(c + new Vector2(s, -s * 0.18f));
+        p.Stroke();
+        p.BeginPath();
+        p.Arc(c + new Vector2(0f, s * 0.42f), s * 0.24f, 0f, 360f);
+        p.Fill();
+    }
+
+    private static void DrawTrophyIcon(Painter2D p, Rect r)
+    {
+        Vector2 c = r.center;
+        float s = Mathf.Min(r.width, r.height) * 0.22f;
+        p.strokeColor = VisualTheme.Ink;
+        p.fillColor = VisualTheme.Ink;
+        p.lineWidth = 4.2f;
+        p.lineCap = LineCap.Round;
+        p.lineJoin = LineJoin.Round;
+        p.BeginPath();
+        p.MoveTo(c + new Vector2(-s, -s * 0.85f));
+        p.LineTo(c + new Vector2(s, -s * 0.85f));
+        p.LineTo(c + new Vector2(s * 0.62f, s * 0.24f));
+        p.LineTo(c + new Vector2(-s * 0.62f, s * 0.24f));
+        p.ClosePath();
+        p.Fill();
+        p.BeginPath();
+        p.MoveTo(c + new Vector2(-s, -s * 0.55f));
+        p.LineTo(c + new Vector2(-s * 1.38f, -s * 0.35f));
+        p.LineTo(c + new Vector2(-s * 0.82f, s * 0.05f));
+        p.MoveTo(c + new Vector2(s, -s * 0.55f));
+        p.LineTo(c + new Vector2(s * 1.38f, -s * 0.35f));
+        p.LineTo(c + new Vector2(s * 0.82f, s * 0.05f));
+        p.MoveTo(c + new Vector2(0f, s * 0.24f));
+        p.LineTo(c + new Vector2(0f, s * 0.84f));
+        p.MoveTo(c + new Vector2(-s * 0.62f, s * 0.88f));
+        p.LineTo(c + new Vector2(s * 0.62f, s * 0.88f));
+        p.Stroke();
     }
 }
