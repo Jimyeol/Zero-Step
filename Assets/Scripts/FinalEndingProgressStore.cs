@@ -89,11 +89,16 @@ public static class FinalEndingProgressStore
 
     public static FinalEndingState LoadEndingState()
     {
-        string rawState = LoadString(SaveKeyEndingState, StateNone);
-        if (string.Equals(rawState, StatePendingResume, StringComparison.Ordinal))
-            return FinalEndingState.PendingResume;
-        if (string.Equals(rawState, StateCompletedReplayable, StringComparison.Ordinal))
-            return FinalEndingState.CompletedReplayable;
+        // 알아볼 수 없는 값이면 다른 쪽 사본을 본다.
+        foreach (string rawState in SaveRecovery.LoadCandidates(SaveKeyEndingState, "FinalEndingProgressStore"))
+        {
+            if (string.Equals(rawState, StatePendingResume, StringComparison.Ordinal))
+                return FinalEndingState.PendingResume;
+            if (string.Equals(rawState, StateCompletedReplayable, StringComparison.Ordinal))
+                return FinalEndingState.CompletedReplayable;
+            if (string.Equals(rawState, StateNone, StringComparison.Ordinal))
+                return FinalEndingState.None;
+        }
         return FinalEndingState.None;
     }
 
@@ -315,20 +320,22 @@ public static class FinalEndingProgressStore
 
     private static FinalEndingSnapshot LoadSnapshot()
     {
-        string json = LoadString(SaveKeyEndingSnapshotJson, string.Empty);
-        if (string.IsNullOrEmpty(json))
-            return null;
+        foreach (string json in SaveRecovery.LoadCandidates(SaveKeyEndingSnapshotJson, "FinalEndingProgressStore"))
+        {
+            try
+            {
+                FinalEndingSnapshot snapshot = JsonUtility.FromJson<FinalEndingSnapshot>(json);
+                if (snapshot != null)
+                    return snapshot;
+            }
+            catch (Exception e)
+            {
+                Debug.LogWarning($"[FinalEndingProgressStore] snapshot load failed: {e.Message}");
+                FirebaseBootstrap.LogNonFatalException(e, "FinalEndingSnapshot load failed");
+            }
+        }
 
-        try
-        {
-            return JsonUtility.FromJson<FinalEndingSnapshot>(json);
-        }
-        catch (Exception e)
-        {
-            Debug.LogWarning($"[FinalEndingProgressStore] snapshot load failed: {e.Message}");
-            FirebaseBootstrap.LogNonFatalException(e, "FinalEndingSnapshot load failed");
-            return null;
-        }
+        return null;
     }
 
     private static FinalEndingSnapshot BuildSnapshot(JourneyStatsData stats, long clearUnix)
@@ -395,21 +402,23 @@ public static class FinalEndingProgressStore
 
     private static JourneyStatsData LoadJourneyStats()
     {
-        string json = LoadString(SaveKeyJourneyStatsJson, string.Empty);
-        if (string.IsNullOrEmpty(json))
-            return new JourneyStatsData();
+        // 첫 후보를 해석하지 못하면(깨진 JSON) 다른 쪽 사본을 해 본다. 둘 다 안 될 때만 빈 통계에서 시작한다.
+        foreach (string json in SaveRecovery.LoadCandidates(SaveKeyJourneyStatsJson, "FinalEndingProgressStore"))
+        {
+            try
+            {
+                JourneyStatsData stats = JsonUtility.FromJson<JourneyStatsData>(json);
+                if (stats != null)
+                    return stats;
+            }
+            catch (Exception e)
+            {
+                Debug.LogWarning($"[FinalEndingProgressStore] journey stats load failed: {e.Message}");
+                FirebaseBootstrap.LogNonFatalException(e, "JourneyStats load failed");
+            }
+        }
 
-        try
-        {
-            JourneyStatsData stats = JsonUtility.FromJson<JourneyStatsData>(json);
-            return stats ?? new JourneyStatsData();
-        }
-        catch (Exception e)
-        {
-            Debug.LogWarning($"[FinalEndingProgressStore] journey stats load failed: {e.Message}");
-            FirebaseBootstrap.LogNonFatalException(e, "JourneyStats load failed");
-            return new JourneyStatsData();
-        }
+        return new JourneyStatsData();
     }
 
     private static void SaveJourneyStats(JourneyStatsData stats)
@@ -489,53 +498,19 @@ public static class FinalEndingProgressStore
         }
     }
 
+    // 저장은 ES3와 PlayerPrefs 두 곳에 같이 하고, 읽을 때는 저장 번호가 큰 쪽을 먼저 본다(SaveRecovery).
     private static string LoadString(string key, string defaultValue)
     {
-        try
-        {
-            if (ES3.KeyExists(key))
-                return ES3.Load<string>(key);
-        }
-        catch (Exception e)
-        {
-            Debug.LogWarning($"[FinalEndingProgressStore] load failed({key}): {e.Message}");
-            FirebaseBootstrap.LogNonFatalException(e, $"FinalEndingProgressStore load failed: {key}");
-        }
-
-        return PlayerPrefs.GetString(key, defaultValue);
+        return SaveRecovery.LoadString(key, defaultValue, "FinalEndingProgressStore");
     }
 
     private static void SaveString(string key, string value)
     {
-        string safeValue = value ?? string.Empty;
-        try
-        {
-            ES3.Save(key, safeValue);
-        }
-        catch (Exception e)
-        {
-            Debug.LogWarning($"[FinalEndingProgressStore] save failed({key}): {e.Message}");
-            FirebaseBootstrap.LogNonFatalException(e, $"FinalEndingProgressStore save failed: {key}");
-        }
-
-        PlayerPrefs.SetString(key, safeValue);
-        PlayerPrefs.Save();
+        SaveRecovery.SaveString(key, value, "FinalEndingProgressStore");
     }
 
     private static void DeleteKey(string key)
     {
-        try
-        {
-            if (ES3.KeyExists(key))
-                ES3.DeleteKey(key);
-        }
-        catch (Exception e)
-        {
-            Debug.LogWarning($"[FinalEndingProgressStore] delete failed({key}): {e.Message}");
-            FirebaseBootstrap.LogNonFatalException(e, $"FinalEndingProgressStore delete failed: {key}");
-        }
-
-        PlayerPrefs.DeleteKey(key);
-        PlayerPrefs.Save();
+        SaveRecovery.DeleteKey(key, "FinalEndingProgressStore");
     }
 }

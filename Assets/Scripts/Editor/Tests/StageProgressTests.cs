@@ -740,12 +740,90 @@ public class StageProgressTests
         yield return new ExitPlayMode();
     }
 
+    /// <summary>
+    /// 저장 파일(SaveFile.es3)이 쓰레기 바이트로 망가진 채 앱을 켜도 죽지 않고, PlayerPrefs에 남은 기록에서 진행을 되살린다:
+    /// 업적 기록의 "하던 판"이 있으면 그 판, 없으면 별 기록의 가장 앞 판 다음 판. 처음 판으로 돌아가면 안 된다.
+    /// </summary>
+    [UnityTest, Timeout(600000)]
+    public IEnumerator CorruptedSaveFileRecoversTheStageFromOtherRecords()
+    {
+        string corruptCopy = new ES3Settings().FullPath + ".corrupt";
+        try
+        {
+            // 1) 별 기록 1~30판 + 업적 기록이 31판을 하던 중 → 31판, 진행 위치 31.
+            if (EditorApplication.isPlaying)
+                yield return new ExitPlayMode();
+            WriteRecordsThenCorruptTheSaveFile(clearedThrough: 30, playingStage: 31);
+            EditorSceneManager.OpenScene(ScenePath);
+            yield return new EnterPlayMode();
+            yield return WaitForBoard();
+            AssertStartedOn("corrupt file, stars through 30, achievement record on 31", 31, 31);
+            Assert.IsFalse(SaveRecovery.RepairEs3IfCorrupt(), "startup must already have repaired the save file");
+            yield return new ExitPlayMode();
+
+            // 2) 별 기록만 1~57판 → 58판. 업적 기록은 없다.
+            WriteRecordsThenCorruptTheSaveFile(clearedThrough: 57, playingStage: 0);
+            EditorSceneManager.OpenScene(ScenePath);
+            yield return new EnterPlayMode();
+            yield return WaitForBoard();
+            AssertStartedOn("corrupt file, stars through 57 only", 58, 58);
+            yield return new ExitPlayMode();
+        }
+        finally
+        {
+            if (System.IO.File.Exists(corruptCopy))
+                System.IO.File.Delete(corruptCopy);
+        }
+    }
+
+    /// <summary>별 기록(PlayerPrefs)과 업적 기록(양쪽)을 만든 뒤 저장 파일을 쓰레기로 덮는다. playingStage가 0이면 업적 기록은 두지 않는다.</summary>
+    private static void WriteRecordsThenCorruptTheSaveFile(int clearedThrough, int playingStage)
+    {
+        FinalEndingProgressStore.ClearEndingProgress();
+        AchievementProgressStore.ClearProgress();
+        StageStarsStore.Clear();
+        for (int stage = 1; stage <= clearedThrough; stage++)
+            StageStarsStore.Record(stage, 1, false);
+        if (playingStage > 0)
+        {
+            for (int stage = 1; stage <= clearedThrough; stage++)
+            {
+                AchievementProgressStore.RecordStageStarted(stage);
+                AchievementProgressStore.RecordStageCleared(stage);
+            }
+            AchievementProgressStore.RecordStageStarted(playingStage);
+        }
+        PlayerPrefs.Save();
+
+        var random = new System.Random(777);
+        var garbage = new byte[4096];
+        random.NextBytes(garbage);
+        garbage[0] = 0xFF;
+        ES3.SaveRaw(garbage);
+    }
+
+    /// <summary>앱을 켠 뒤 판이 화면에 올라올 때까지 기다린다(프레임 단위로 보고, 오래 걸리면 포기해 실패로 이어진다).</summary>
+    private static IEnumerator WaitForBoard()
+    {
+        float start = Time.realtimeSinceStartup;
+        int startFrame = Time.frameCount;
+        while (Time.realtimeSinceStartup - start < 90f)
+        {
+            var gm = Object.FindFirstObjectByType<GameManager>();
+            if (gm != null && Time.frameCount > startFrame + 2 && gm.AutomationTotalRemaining > 0)
+                yield break;
+            yield return null;
+        }
+    }
+
     /// <summary>앱을 켜기 전의 저장 상태를 만든다. stageInAchievementRecord가 0보다 크면 업적 기록에 "그 판을 하던 중"을 남긴다.</summary>
     private static void WriteSavedProgress(int stage, int frontier, int stageInAchievementRecord)
     {
         // 엔딩을 본 저장이 남아 있으면 Start가 크레딧이나 1판으로 가서 저장된 판을 올리지 않는다.
         FinalEndingProgressStore.ClearEndingProgress();
         AchievementProgressStore.ClearProgress();
+        // 별 기록이 남아 있으면 범위 밖 값에서 되살리는 쪽이 별 기록을 따라가므로 비워 둔다.
+        StageStarsStore.Clear();
         if (stageInAchievementRecord > 0)
             AchievementProgressStore.RecordStageStarted(stageInAchievementRecord);
         ES3.Save("StageProgress", stage);

@@ -531,21 +531,37 @@ public static class AchievementProgressStore
 
     private static AchievementProgressData LoadProgress()
     {
-        string json = LoadString(SaveKeyAchievementProgressJson, string.Empty);
-        if (string.IsNullOrEmpty(json))
-            return new AchievementProgressData();
+        // 첫 후보를 해석하지 못하면(깨진 JSON) 다른 쪽 사본을 해 본다. 둘 다 안 될 때만 빈 기록에서 시작한다.
+        foreach (string json in SaveRecovery.LoadCandidates(SaveKeyAchievementProgressJson, "AchievementProgressStore"))
+        {
+            try
+            {
+                AchievementProgressData data = JsonUtility.FromJson<AchievementProgressData>(json);
+                if (data != null)
+                    return data;
+            }
+            catch (Exception e)
+            {
+                Debug.LogWarning($"[AchievementProgressStore] progress load failed: {e.Message}");
+                FirebaseBootstrap.LogNonFatalException(e, "AchievementProgressStore load failed");
+            }
+        }
 
-        try
-        {
-            AchievementProgressData data = JsonUtility.FromJson<AchievementProgressData>(json);
-            return data ?? new AchievementProgressData();
-        }
-        catch (Exception e)
-        {
-            Debug.LogWarning($"[AchievementProgressStore] progress load failed: {e.Message}");
-            FirebaseBootstrap.LogNonFatalException(e, "AchievementProgressStore load failed");
-            return new AchievementProgressData();
-        }
+        return new AchievementProgressData();
+    }
+
+    /// <summary>저장된 기록에 남은 "하던 판". 기록이 없거나 범위 밖이면 0. ES3가 망가졌으면 PlayerPrefs 사본에서 읽는다.</summary>
+    public static int GetSavedCurrentStageIndex()
+    {
+        AchievementProgressData data = LoadProgress();
+        return data.currentStageIndex >= 1 && data.currentStageIndex <= FinalEndingProgressStore.FinalStageIndex ? data.currentStageIndex : 0;
+    }
+
+    /// <summary>저장된 기록의 가장 앞 클리어 판. 기록이 없거나 범위 밖이면 0.</summary>
+    public static int GetSavedHighestClearedStage()
+    {
+        AchievementProgressData data = LoadProgress();
+        return data.highestClearedStage >= 1 && data.highestClearedStage <= FinalEndingProgressStore.FinalStageIndex ? data.highestClearedStage : 0;
     }
 
     private static void SaveProgress(AchievementProgressData data, long now)
@@ -559,54 +575,20 @@ public static class AchievementProgressStore
         return DateTimeOffset.UtcNow.ToUnixTimeSeconds();
     }
 
+    // 저장은 ES3와 PlayerPrefs 두 곳에 같이 하고, 읽을 때는 저장 번호가 큰 쪽을 먼저 본다(SaveRecovery).
     private static string LoadString(string key, string defaultValue)
     {
-        try
-        {
-            if (ES3.KeyExists(key))
-                return ES3.Load<string>(key);
-        }
-        catch (Exception e)
-        {
-            Debug.LogWarning($"[AchievementProgressStore] load failed({key}): {e.Message}");
-            FirebaseBootstrap.LogNonFatalException(e, $"AchievementProgressStore load failed: {key}");
-        }
-
-        return PlayerPrefs.GetString(key, defaultValue);
+        return SaveRecovery.LoadString(key, defaultValue, "AchievementProgressStore");
     }
 
     private static void SaveString(string key, string value)
     {
-        string safeValue = value ?? string.Empty;
-        try
-        {
-            ES3.Save(key, safeValue);
-        }
-        catch (Exception e)
-        {
-            Debug.LogWarning($"[AchievementProgressStore] save failed({key}): {e.Message}");
-            FirebaseBootstrap.LogNonFatalException(e, $"AchievementProgressStore save failed: {key}");
-        }
-
-        PlayerPrefs.SetString(key, safeValue);
-        PlayerPrefs.Save();
+        SaveRecovery.SaveString(key, value, "AchievementProgressStore");
     }
 
     private static void DeleteKey(string key)
     {
-        try
-        {
-            if (ES3.KeyExists(key))
-                ES3.DeleteKey(key);
-        }
-        catch (Exception e)
-        {
-            Debug.LogWarning($"[AchievementProgressStore] delete failed({key}): {e.Message}");
-            FirebaseBootstrap.LogNonFatalException(e, $"AchievementProgressStore delete failed: {key}");
-        }
-
-        PlayerPrefs.DeleteKey(key);
-        PlayerPrefs.Save();
+        SaveRecovery.DeleteKey(key, "AchievementProgressStore");
     }
 
     private enum AchievementMetric

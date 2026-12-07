@@ -41,6 +41,18 @@ public static class StageStarsStore
         return total;
     }
 
+    /// <summary>별 기록이 하나라도 있는 가장 앞 판 번호. 기록이 없으면 0. 진행 위치를 잃었을 때 되살리는 데 쓴다.</summary>
+    public static int HighestRecordedStage()
+    {
+        EnsureLoaded(1);
+        for (int i = cache.Length - 1; i >= 0; i--)
+        {
+            if ((Decode(cache[i]) & 3) > 0)
+                return i + 1;
+        }
+        return 0;
+    }
+
     public static void Clear()
     {
         cache = null;

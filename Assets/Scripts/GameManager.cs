@@ -479,6 +479,8 @@ public partial class GameManager : MonoBehaviour
             gameplayFeedback = gameObject.AddComponent<GameplayFeedback>();
         gameplayFeedback.Configure(mainCamera, mainUI, EnsureProceduralBackground(), PlayFeedbackHaptic);
 
+        // 저장 파일이 망가져 있으면 읽기 전에 치워 둔다(이후 저장이 계속 실패하는 것을 막는다).
+        SaveRecovery.RepairEs3IfCorrupt();
         if (FinalEndingProgressStore.TryLoadEndingProgress(out FinalEndingState endingState, out FinalEndingSnapshot endingSnapshot) &&
             endingState == FinalEndingState.PendingResume)
         {
@@ -7247,7 +7249,7 @@ public partial class GameManager : MonoBehaviour
                 return Mathf.Max(1, ES3.Load<int>(SaveKeyFrontier));
         }
         catch { }
-        return 1;
+        return Mathf.Max(1, EstimateFrontierFromRecords());
     }
 
     public static bool HasSeenFinalEnding => FinalEndingProgressStore.LoadEndingState() == FinalEndingState.CompletedReplayable;
@@ -7863,6 +7865,20 @@ public partial class GameManager : MonoBehaviour
         {
             Debug.LogWarning($"[GameManager] 진행도 저장 실패: {e.Message}");
             FirebaseBootstrap.LogNonFatalException(e, "SaveStageProgress failed");
+            // 저장 파일이 망가진 것이 원인이면 치우고 한 번 더 쓴다.
+            if (SaveRecovery.RepairEs3IfCorrupt())
+            {
+                try
+                {
+                    ES3.Save(SaveKeyStage, stageToSave);
+                    if (stageFrontier >= 1)
+                        ES3.Save(SaveKeyFrontier, stageFrontier);
+                }
+                catch (Exception retry)
+                {
+                    Debug.LogWarning($"[GameManager] 진행도 저장 재시도 실패: {retry.Message}");
+                }
+            }
         }
     }
 
@@ -7918,13 +7934,17 @@ public partial class GameManager : MonoBehaviour
     private int LoadSavedFrontier(int fallback)
     {
         int frontier = fallback;
+        bool restored = false;
         try
         {
             if (ES3.KeyExists(SaveKeyFrontier))
             {
                 int saved = ES3.Load<int>(SaveKeyFrontier);
                 if (IsValidStageIndex(saved))
+                {
                     frontier = saved;
+                    restored = true;
+                }
             }
         }
         catch (Exception e)
@@ -7932,6 +7952,9 @@ public partial class GameManager : MonoBehaviour
             Debug.LogWarning($"[GameManager] 진행 위치 로드 실패: {e.Message}");
             FirebaseBootstrap.LogNonFatalException(e, "LoadSavedFrontier failed");
         }
+        // 진행 위치가 없거나 읽을 수 없거나 범위 밖이면 별 기록·업적 기록에서 되살린다(처음 판으로 되돌리지 않는다).
+        if (!restored)
+            frontier = Mathf.Max(frontier, EstimateFrontierFromRecords());
         // 예전 저장(진행 위치 없음)이나 어긋난 값: 지금 하는 판이 열려 있도록 맞춘다.
         if (currentStageIndex >= frontier + StageUnlockWindow)
             frontier = currentStageIndex;
@@ -7993,16 +8016,13 @@ public partial class GameManager : MonoBehaviour
         return true;
     }
 
-    /// <summary>진행도 값이 망가졌을 때(0 등) 업적 기록에 남은 현재 스테이지로 되살린다.</summary>
+    /// <summary>진행도 값이 망가졌을 때(0 등) 업적 기록에 남은 현재 스테이지로 되살린다. ES3가 망가졌으면 PlayerPrefs 사본에서 읽는다.</summary>
     private static int RecoverStageIndexFromAchievementRecord()
     {
         try
         {
-            if (!ES3.KeyExists("AchievementProgressJson"))
-                return 0;
-            string json = ES3.Load<string>("AchievementProgressJson");
-            System.Text.RegularExpressions.Match match = System.Text.RegularExpressions.Regex.Match(json ?? string.Empty, "\"currentStageIndex\"\\s*:\\s*(\\d+)");
-            if (match.Success && int.TryParse(match.Groups[1].Value, out int index) && IsValidStageIndex(index))
+            int index = AchievementProgressStore.GetSavedCurrentStageIndex();
+            if (IsValidStageIndex(index))
                 return index;
         }
         catch (Exception e)
@@ -8012,19 +8032,36 @@ public partial class GameManager : MonoBehaviour
         return 0;
     }
 
+    /// <summary>
+    /// 진행 위치를 잃었을 때의 추정: 별 기록(PlayerPrefs)과 업적 기록 중 가장 앞 클리어 판의 다음 판. 기록이 없으면 0.
+    /// 갈래 길로 앞질러 깬 판이 있으면 실제보다 앞설 수 있지만, 지나온 판은 언제든 다시 할 수 있어 진행이 사라지는 쪽보다 낫다.
+    /// </summary>
+    private static int EstimateFrontierFromRecords()
+    {
+        int cleared = 0;
+        try
+        {
+            cleared = Mathf.Max(StageStarsStore.HighestRecordedStage(), AchievementProgressStore.GetSavedHighestClearedStage());
+        }
+        catch (Exception e)
+        {
+            Debug.LogWarning($"[GameManager] 진행 위치 추정 실패: {e.Message}");
+        }
+        return cleared >= 1 ? Mathf.Min(FinalEndingProgressStore.FinalStageIndex, cleared + 1) : 0;
+    }
+
     private int LoadSavedStageIndex()
     {
+        int saved = 0;
+        bool hadKey = false;
         try
         {
             if (ES3.KeyExists(SaveKeyStage))
             {
-                int saved = ES3.Load<int>(SaveKeyStage);
+                hadKey = true;
+                saved = ES3.Load<int>(SaveKeyStage);
                 if (IsValidStageIndex(saved))
                     return saved;
-                int recovered = RecoverStageIndexFromAchievementRecord();
-                Debug.LogWarning($"[GameManager] 저장된 진행도({saved})가 올바르지 않아 {(recovered > 0 ? recovered.ToString() : "처음")}부터 시작합니다.");
-                if (recovered > 0)
-                    return recovered;
             }
         }
         catch (Exception e)
@@ -8032,7 +8069,14 @@ public partial class GameManager : MonoBehaviour
             Debug.LogWarning($"[GameManager] 진행도 로드 실패: {e.Message}");
             FirebaseBootstrap.LogNonFatalException(e, "LoadSavedStageIndex failed");
         }
-        return startStageIndex;
+
+        // 판 번호가 없거나 읽을 수 없거나 범위 밖이다: 업적 기록의 "하던 판", 없으면 별 기록으로 짚은 진행 위치, 그것도 없으면 처음 판.
+        int recovered = RecoverStageIndexFromAchievementRecord();
+        if (recovered <= 0)
+            recovered = EstimateFrontierFromRecords();
+        if (hadKey || recovered > 0)
+            Debug.LogWarning($"[GameManager] 저장된 진행도({(hadKey ? saved.ToString() : "없음")})를 쓸 수 없어 {(recovered > 0 ? recovered.ToString() : "처음")}부터 시작합니다.");
+        return recovered > 0 ? recovered : startStageIndex;
     }
 
     private long pausedAtUnix;
