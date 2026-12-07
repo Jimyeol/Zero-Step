@@ -178,6 +178,7 @@ public sealed class ClaySettingsSheet : VisualElement
         close.style.height = 96;
         close.Add(new IconView(IconKind.Close, Ink, 44));
         AddPress(close);
+        ClayTouch.Extend(close);   // 보이는 크기는 96px 그대로, 터치 영역만 48dp(144px)로
         header.Add(close);
         return header;
     }
@@ -333,6 +334,8 @@ public sealed class ClaySettingsSheet : VisualElement
             chip.style.borderLeftWidth = chip.style.borderRightWidth = chip.style.borderTopWidth = chip.style.borderBottomWidth = 0;
             chip.style.borderTopLeftRadius = chip.style.borderTopRightRadius = chip.style.borderBottomLeftRadius = chip.style.borderBottomRightRadius = 28;
             AddPress(chip);
+            // 칩끼리 붙어 있으니 위아래로만 48dp까지 넓힌다.
+            ClayTouch.Extend(chip, maxExtendX: 0f);
             effectChips.Add(chip);
             group.Add(chip);
         }
@@ -351,10 +354,12 @@ public sealed class ClaySettingsSheet : VisualElement
         private readonly VisualElement track;
         private readonly VisualElement knob;
         private readonly Label stateLabel;
+        private readonly ClaySettingsSheet sheet;
         private float knobX;
 
         public ToggleTile(ClaySettingsSheet sheet, string text, IconKind onIcon, IconKind offIcon, Func<bool> state, Action toggle)
         {
+            this.sheet = sheet;
             this.state = state;
             this.onIcon = onIcon;
             this.offIcon = offIcon;
@@ -423,7 +428,7 @@ public sealed class ClaySettingsSheet : VisualElement
             track.style.backgroundColor = on ? (Color)new Color32(0x5E, 0x9A, 0x55, 0xFF) : (Color)new Color32(0xB9, 0xB0, 0xA3, 0xFF);
             icon.Kind = on ? onIcon : offIcon;
             icon.Tint = on ? Ink : InkSoft;
-            stateLabel.text = on ? "ON" : "OFF";
+            stateLabel.text = sheet.actions.T(on ? "switch_on" : "switch_off");
             stateLabel.style.color = on ? (Color)new Color32(0x3E, 0x6E, 0x37, 0xFF) : InkSoft;
             float target = on ? 69f : 7f;
             if (!animate)
