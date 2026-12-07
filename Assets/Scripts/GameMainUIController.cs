@@ -921,6 +921,8 @@ public class GameMainUIController : MonoBehaviour
 
         if (settingButton != null)
         {
+            // 보이는 크기(약 116px)는 그대로 두고 터치 영역만 48dp로 넓힌다.
+            ClayTouch.Extend(settingButton, maxExtendX: 16f, maxExtendY: 16f);
             settingButton.clicked += () =>
             {
                 ShowSettingPopup();
@@ -4129,7 +4131,7 @@ public class GameMainUIController : MonoBehaviour
         loadingWrap.style.right = 0f;
         loadingWrap.style.bottom = 64f;
         loadingWrap.style.alignItems = Align.Center;
-        splashLoadingLabel = new Label("Loading") { pickingMode = PickingMode.Ignore };
+        splashLoadingLabel = new Label(T("splash_loading")) { pickingMode = PickingMode.Ignore };
         splashLoadingLabel.style.fontSize = 26f;
         splashLoadingLabel.style.color = new StyleColor(new Color(0.82f, 0.92f, 1f, 0.8f));
         splashLoadingLabel.style.unityTextAlign = TextAnchor.MiddleCenter;
@@ -4162,7 +4164,7 @@ public class GameMainUIController : MonoBehaviour
             if (waitingForStage)
             {
                 int dotCount = Mathf.FloorToInt((Time.unscaledTime * 2.4f) % 4f);
-                splashLoadingLabel.text = $"Loading{new string('.', dotCount)}";
+                splashLoadingLabel.text = T("splash_loading") + new string('.', dotCount);
             }
         }
     }
@@ -7319,6 +7321,9 @@ public class GameMainUIController : MonoBehaviour
         if (isEndingOverlayOpen && activeFinalEndingSnapshot != null)
             BuildFinalCreditsRows(activeFinalEndingSnapshot);
 
+        // ON/OFF 스위치 글자도 언어를 따라간다.
+        RefreshSoundSwitchVisual();
+        RefreshVibrationSwitchVisual();
         UpdateLanguageMenuLabel();
         if (isLanguageSelectionPopupOpen)
             BuildLanguageSelectionListUI();
@@ -7597,7 +7602,7 @@ public class GameMainUIController : MonoBehaviour
         soundSwitchButton.EnableInClassList("settings-switch-on", isSoundOn);
         soundSwitchButton.EnableInClassList("settings-switch-off", !isSoundOn);
         if (soundSwitchLabel != null)
-            soundSwitchLabel.text = isSoundOn ? "ON" : "OFF";
+            soundSwitchLabel.text = T(isSoundOn ? "switch_on" : "switch_off");
     }
 
     private void RefreshVibrationSwitchVisual()
@@ -7607,7 +7612,7 @@ public class GameMainUIController : MonoBehaviour
         vibrationSwitchButton.EnableInClassList("settings-switch-on", isVibrationOn);
         vibrationSwitchButton.EnableInClassList("settings-switch-off", !isVibrationOn);
         if (vibrationSwitchLabel != null)
-            vibrationSwitchLabel.text = isVibrationOn ? "ON" : "OFF";
+            vibrationSwitchLabel.text = T(isVibrationOn ? "switch_on" : "switch_off");
     }
 
     private void ApplySoundSwitchToAudioListener()
@@ -7699,7 +7704,8 @@ public class GameMainUIController : MonoBehaviour
             latest = T("map_latest"),
             lab = T("map_lab"),
             labLocked = T("map_lab_locked_fmt", ("n", GameManager.EarlyLabUnlockStage.ToString())),
-            backToStage = T("map_back_to_stage")
+            backToStage = T("map_back_to_stage"),
+            lockedHint = T("map_locked_hint")
         };
         Action onDebug = null;
         if (isDebugBuildCached)

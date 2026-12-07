@@ -197,9 +197,8 @@ public sealed class ClayFeverOverlay : VisualElement
         float age = now - startTime;
         float motion = GameplayFeedback.Intensity;
         float intensity = Mathf.Max(0.25f, motion);
-        float inset = 12f;
-        float radius = Mathf.Min(34f, Mathf.Min(r.width, r.height) * 0.08f);
-        var rect = new Rect(r.x + inset, r.y + inset, r.width - inset * 2f, r.height - inset * 2f);
+        // 화면 가장자리에서 12px 안쪽이되, 노치·둥근 모서리가 있으면 Screen.safeArea 안으로 더 들어오고 모서리도 더 둥글게 둔다.
+        Rect rect = FrameRect(r, Screen.safeArea, new Vector2(Screen.width, Screen.height), out float radius);
         if (cachedPoints == null || rect != cachedRect)
         {
             cachedRect = rect;
@@ -240,6 +239,30 @@ public sealed class ClayFeverOverlay : VisualElement
                 p.Stroke();
             }
         }
+    }
+
+    private const float BaseInset = 12f;
+
+    /// <summary>
+    /// 테두리가 그려질 사각형. 패널 크기(panel)와 화면 크기(screen)의 비율로 safeArea(화면 픽셀, 왼쪽 아래 원점)를 패널 좌표로 옮겨,
+    /// 안전 영역 가장자리에서 BaseInset 안쪽에 둔다. 둥근 화면 모서리에 잘리지 않게 모서리 반지름은 키운다.
+    /// </summary>
+    public static Rect FrameRect(Rect panel, Rect safeArea, Vector2 screen, out float radius)
+    {
+        float left = 0f, right = 0f, top = 0f, bottom = 0f;
+        if (screen.x > 1f && screen.y > 1f && safeArea.width > 1f && safeArea.height > 1f)
+        {
+            float sx = panel.width / screen.x;
+            float sy = panel.height / screen.y;
+            left = Mathf.Max(0f, safeArea.xMin) * sx;
+            right = Mathf.Max(0f, screen.x - safeArea.xMax) * sx;
+            top = Mathf.Max(0f, screen.y - safeArea.yMax) * sy;
+            bottom = Mathf.Max(0f, safeArea.yMin) * sy;
+        }
+        var rect = new Rect(panel.x + left + BaseInset, panel.y + top + BaseInset,
+            panel.width - left - right - BaseInset * 2f, panel.height - top - bottom - BaseInset * 2f);
+        radius = Mathf.Min(96f, Mathf.Min(rect.width, rect.height) * 0.09f);
+        return rect;
     }
 
     private static List<Vector2> RoundedRectPoints(Rect r, float radius, int segments)

@@ -31,6 +31,7 @@ public sealed class ClayStageMap : VisualElement
         public string lab;          // "연구소"
         public string labLocked;    // "연구소 · 41판"
         public string backToStage;  // "{n}판으로 돌아가기" (연구소·데일리에 있을 때)
+        public string lockedHint;   // 잠긴 칸을 눌렀을 때 토스트: "앞 판을 먼저 깨야 열려요"
     }
 
     private readonly Texts texts;
@@ -52,6 +53,7 @@ public sealed class ClayStageMap : VisualElement
     private readonly VisualElement previousButton;
     private readonly VisualElement nextButton;
     private int chapter;
+    private ClayToastChip lockedToast;
 
     public ClayStageMap(
         Texts texts, Rect panel, float topInset, float bottomInset,
@@ -111,7 +113,7 @@ public sealed class ClayStageMap : VisualElement
         var rightButtons = Row(96f);
         if (onDaily != null)
         {
-            var dailyButton = RoundButton(96f, () => onDaily());
+            var dailyButton = RoundButton(96f, () => onDaily(), 7f);
             dailyButton.style.marginRight = 14f;
             dailyButton.generateVisualContent += ctx => DrawCalendarIcon(ctx.painter2D, ctx.visualElement.contentRect);
             if (!DailyChallengeStore.IsDayStamped(DailyChallengeStore.Today))
@@ -130,19 +132,19 @@ public sealed class ClayStageMap : VisualElement
         }
         if (onCollection != null)
         {
-            var colButton = RoundButton(96f, () => onCollection());
+            var colButton = RoundButton(96f, () => onCollection(), 7f);
             colButton.style.marginRight = 14f;
             colButton.generateVisualContent += ctx => DrawTrophyIcon(ctx.painter2D, ctx.visualElement.contentRect);
             rightButtons.Add(colButton);
         }
         if (onDebug != null)
         {
-            var debugButton = RoundButton(96f, () => onDebug());
+            var debugButton = RoundButton(96f, () => onDebug(), 7f);
             debugButton.Add(MakeLabel("DBG", 26f, VisualTheme.InkSoft));
             debugButton.style.marginRight = 14f;
             rightButtons.Add(debugButton);
         }
-        var closeButton = RoundButton(96f, Close);
+        var closeButton = RoundButton(96f, Close, 7f);
         closeButton.generateVisualContent += ctx => DrawCross(ctx.painter2D, ctx.visualElement.contentRect);
         rightButtons.Add(closeButton);
         topRow.Add(rightButtons);
@@ -152,7 +154,7 @@ public sealed class ClayStageMap : VisualElement
         var chapterRow = Row(150f);
         chapterRow.style.width = gridWidth;
         chapterRow.style.justifyContent = Justify.SpaceBetween;
-        previousButton = RoundButton(104f, () => ShowChapter(chapter - 1));
+        previousButton = RoundButton(104f, () => ShowChapter(chapter - 1), 20f);
         previousButton.generateVisualContent += ctx => DrawChevron(ctx.painter2D, ctx.visualElement.contentRect, -1f);
         chapterRow.Add(previousButton);
         var titleBlock = new VisualElement { pickingMode = PickingMode.Ignore };
@@ -163,7 +165,7 @@ public sealed class ClayStageMap : VisualElement
         titleBlock.Add(chapterLabel);
         titleBlock.Add(rangeLabel);
         chapterRow.Add(titleBlock);
-        nextButton = RoundButton(104f, () => ShowChapter(chapter + 1));
+        nextButton = RoundButton(104f, () => ShowChapter(chapter + 1), 20f);
         nextButton.generateVisualContent += ctx => DrawChevron(ctx.painter2D, ctx.visualElement.contentRect, 1f);
         chapterRow.Add(nextButton);
         Add(chapterRow);
@@ -328,6 +330,16 @@ public sealed class ClayStageMap : VisualElement
                 cell.Add(starRow);
             }
 
+            if (!isCleared && !unlocked)
+            {
+                var lockMark = new VisualElement { pickingMode = PickingMode.Ignore };
+                lockMark.style.width = cellSize * 0.2f;
+                lockMark.style.height = cellSize * 0.24f;
+                lockMark.style.marginTop = cellSize * 0.03f;
+                lockMark.generateVisualContent += ctx => DrawLock(ctx.painter2D, ctx.visualElement.contentRect);
+                cell.Add(lockMark);
+            }
+
             if (unlocked)
             {
                 int target = stage;
@@ -343,7 +355,15 @@ public sealed class ClayStageMap : VisualElement
             }
             else
             {
-                cell.pickingMode = PickingMode.Ignore;
+                // 잠긴 칸: 눌러도 열리진 않지만 살짝 흔들리고 이유를 알려 준다.
+                cell.pickingMode = PickingMode.Position;
+                VisualElement lockedCell = cell;
+                cell.RegisterCallback<ClickEvent>(evt =>
+                {
+                    evt.StopPropagation();
+                    ShakeCell(lockedCell);
+                    ShowLockedToast();
+                });
             }
             grid.Add(cell);
         }
@@ -357,6 +377,42 @@ public sealed class ClayStageMap : VisualElement
         totalStarsLabel.text = StageStarsStore.TotalStars().ToString();
         previousButton.style.visibility = chapter > 0 ? Visibility.Visible : Visibility.Hidden;
         nextButton.style.visibility = chapter < ChapterCount - 1 ? Visibility.Visible : Visibility.Hidden;
+    }
+
+    /// <summary>잠긴 칸이 좌우로 작게 떨린다(효과 줄임/최소 단계에서는 폭을 줄이거나 멈춘다).</summary>
+    private static void ShakeCell(VisualElement cell)
+    {
+        float amplitude = cell.resolvedStyle.width * 0.06f * GameplayFeedback.Intensity;
+        if (amplitude < 0.5f)
+            return;
+        const float duration = 0.34f;
+        float start = Time.unscaledTime;
+        IVisualElementScheduledItem item = null;
+        item = cell.schedule.Execute(() =>
+        {
+            float t = (Time.unscaledTime - start) / duration;
+            if (t >= 1f)
+            {
+                cell.style.translate = new Translate(0f, 0f);
+                item?.Pause();
+                return;
+            }
+            float x = Mathf.Sin(t * Mathf.PI * 6f) * (1f - t) * amplitude;
+            cell.style.translate = new Translate(x, 0f);
+        }).Every(16);
+    }
+
+    private void ShowLockedToast()
+    {
+        if (string.IsNullOrEmpty(texts.lockedHint))
+            return;
+        lockedToast?.RemoveFromHierarchy();
+        float top = layout.height * 0.2f;
+        Rect g = this.WorldToLocal(grid.worldBound);
+        if (!float.IsNaN(g.yMin) && g.height > 1f)
+            top = Mathf.Max(20f, g.yMin - 76f);
+        lockedToast = new ClayToastChip(new Vector2(layout.width * 0.5f, top), texts.lockedHint, false, 1.4f);
+        Add(lockedToast);
     }
 
     private static VisualElement Row(float height)
@@ -390,7 +446,8 @@ public sealed class ClayStageMap : VisualElement
         return label;
     }
 
-    private static VisualElement RoundButton(float size, Action onClick)
+    /// <param name="hitExtendX">보이는 크기는 두고 좌우 터치 영역만 넓히는 최대치(이웃 버튼과 겹치지 않게 호출자가 정한다). 위아래는 48dp까지 넓힌다.</param>
+    private static VisualElement RoundButton(float size, Action onClick, float hitExtendX)
     {
         var button = new VisualElement { pickingMode = PickingMode.Position };
         button.style.width = size;
@@ -409,6 +466,7 @@ public sealed class ClayStageMap : VisualElement
             evt.StopPropagation();
             onClick?.Invoke();
         });
+        ClayTouch.Extend(button, maxExtendX: hitExtendX, maxExtendY: 40f);
         return button;
     }
 
@@ -425,13 +483,76 @@ public sealed class ClayStageMap : VisualElement
         button.style.backgroundColor = primary ? VisualTheme.Accent : Color.white;
         button.style.alignItems = Align.Center;
         button.style.justifyContent = Justify.Center;
-        button.Add(MakeLabel(text, 40f, primary ? Color.white : VisualTheme.Ink));
+        // 좁은 화면(4:3 태블릿 등)에서 글자가 알약 밖으로 넘치지 않게 폭에 맞춰 줄인다.
+        float fontSize = Mathf.Clamp((width - 56f) / Mathf.Max(1f, EstimateTextEm(text)), 24f, 40f);
+        button.Add(MakeLabel(text, fontSize, primary ? Color.white : VisualTheme.Ink));
         button.RegisterCallback<ClickEvent>(evt =>
         {
             evt.StopPropagation();
             onClick?.Invoke();
         });
         return button;
+    }
+
+    /// <summary>글자 폭을 em 단위로 어림한다(한글·한자 1.0, 영문 대문자·숫자는 좁게).</summary>
+    public static float EstimateTextEm(string text)
+    {
+        if (string.IsNullOrEmpty(text))
+            return 0f;
+        float em = 0f;
+        foreach (char c in text)
+        {
+            if (c >= 0x1100) em += 1f;
+            else if (c == ' ') em += 0.3f;
+            else if (c == '·' || c == '.' || c == ':') em += 0.4f;
+            else if (char.IsUpper(c) || char.IsDigit(c)) em += 0.72f;
+            else em += 0.6f;
+        }
+        return em;
+    }
+
+    private static void DrawLock(Painter2D p, Rect r)
+    {
+        // 점토 자물쇠: 둥근 몸통 + 위의 고리 + 열쇠 구멍. 잠금 칸의 옅은 잉크색에 맞춘다.
+        Color body = new Color(VisualTheme.InkSoft.r, VisualTheme.InkSoft.g, VisualTheme.InkSoft.b, 0.5f);
+        float w = r.width;
+        float h = r.height;
+        float bodyTop = h * 0.42f;
+        float radius = w * 0.2f;
+        p.strokeColor = body;
+        p.lineWidth = w * 0.15f;
+        p.lineCap = LineCap.Round;
+        p.BeginPath();
+        p.MoveTo(new Vector2(w * 0.28f, bodyTop));
+        p.LineTo(new Vector2(w * 0.28f, h * 0.3f));
+        p.Arc(new Vector2(w * 0.5f, h * 0.3f), w * 0.22f, 180f, 360f);
+        p.LineTo(new Vector2(w * 0.72f, bodyTop));
+        p.Stroke();
+        p.fillColor = body;
+        p.BeginPath();
+        p.MoveTo(new Vector2(radius, bodyTop));
+        p.LineTo(new Vector2(w - radius, bodyTop));
+        p.ArcTo(new Vector2(w, bodyTop), new Vector2(w, bodyTop + radius), radius);
+        p.LineTo(new Vector2(w, h - radius));
+        p.ArcTo(new Vector2(w, h), new Vector2(w - radius, h), radius);
+        p.LineTo(new Vector2(radius, h));
+        p.ArcTo(new Vector2(0f, h), new Vector2(0f, h - radius), radius);
+        p.LineTo(new Vector2(0f, bodyTop + radius));
+        p.ArcTo(new Vector2(0f, bodyTop), new Vector2(radius, bodyTop), radius);
+        p.ClosePath();
+        p.Fill();
+        p.fillColor = VisualTheme.PaperShade;
+        float cy = bodyTop + (h - bodyTop) * 0.45f;
+        p.BeginPath();
+        p.Arc(new Vector2(w * 0.5f, cy), w * 0.09f, 0f, 360f);
+        p.Fill();
+        p.BeginPath();
+        p.MoveTo(new Vector2(w * 0.5f - w * 0.04f, cy));
+        p.LineTo(new Vector2(w * 0.5f + w * 0.04f, cy));
+        p.LineTo(new Vector2(w * 0.5f + w * 0.06f, cy + (h - bodyTop) * 0.3f));
+        p.LineTo(new Vector2(w * 0.5f - w * 0.06f, cy + (h - bodyTop) * 0.3f));
+        p.ClosePath();
+        p.Fill();
     }
 
     private static void DrawStar(Painter2D painter, Vector2 center, float radius, Color color)
